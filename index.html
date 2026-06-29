@@ -437,7 +437,7 @@
 <p>Enter text, choose a UEB output grade, convert it to braille Unicode, and copy the result into your SVG text code.</p>
 
 <label for="brailleSourceInput">Source Text</label>
-<input id="brailleSourceInput" type="text">
+<textarea id="brailleSourceInput" rows="6"></textarea>
 <div class="action-row braille-converter__actions">
 <button type="button" id="clearBrailleInputButton">Clear Text</button>
 </div>
@@ -452,12 +452,15 @@
 <option value="britishGrade2">British Grade 2</option>
 <option value="usMath">U.S. Math</option>
 </select>
+
+<label for="brailleCharactersPerLineInput">Characters per Line</label>
+<input id="brailleCharactersPerLineInput" type="number" min="1" step="1" value="40" inputmode="numeric">
 <div class="action-row braille-converter__actions">
 <button type="button" id="convertBrailleButton">Convert to Braille Unicode</button>
 </div>
 
 <label for="brailleOutput">Braille Unicode Output</label>
-<input id="brailleOutput" type="text" readonly>
+<textarea id="brailleOutput" rows="8" readonly></textarea>
 <div class="action-row braille-converter__actions">
 <button type="button" id="copyBrailleOutputButton">Copy Braille Unicode</button>
 </div>

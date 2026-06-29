@@ -619,6 +619,15 @@ body.is-fullscreen-graphic {
 	margin-top: 1.25rem;
 }
 
+.braille-converter-section textarea {
+	min-height: 7rem;
+	resize: vertical;
+}
+
+#brailleOutput {
+	min-height: 9rem;
+}
+
 .braille-converter__actions {
 	margin-top: 0;
 }

@@ -209,6 +209,7 @@ const elements = {
 	errorList: document.getElementById("errorList"),
 	brailleSourceInput: document.getElementById("brailleSourceInput"),
 	brailleGradeSelect: document.getElementById("brailleGradeSelect"),
+	brailleCharactersPerLineInput: document.getElementById("brailleCharactersPerLineInput"),
 	brailleOutput: document.getElementById("brailleOutput"),
 	clearBrailleInputButton: document.getElementById("clearBrailleInputButton"),
 	convertBrailleButton: document.getElementById("convertBrailleButton"),
@@ -2990,7 +2991,7 @@ function updateBrailleConversion() {
 
 	setBrailleConverterStatus("Converting to braille Unicode.");
 	translateToBraille(sourceText, elements.brailleGradeSelect.value).then((braille) => {
-		elements.brailleOutput.value = braille;
+		elements.brailleOutput.value = formatBrailleLines(braille, normalizeBrailleCharactersPerLine(elements.brailleCharactersPerLineInput.value));
 		setBrailleConverterStatus(`${describeBrailleGrade(elements.brailleGradeSelect.value)} braille ready to copy.`);
 	}).catch((error) => {
 		elements.brailleOutput.value = "";
@@ -3043,6 +3044,81 @@ function describeBrailleGrade(grade) {
 		default:
 			return "Grade 1 UEB";
 	}
+}
+
+function normalizeBrailleCharactersPerLine(value) {
+	const parsedValue = Number.parseInt(value, 10);
+	if (!Number.isFinite(parsedValue) || parsedValue < 1) {
+		return 40;
+	}
+
+	return parsedValue;
+}
+
+function formatBrailleLines(text, characterLimit) {
+	if (!text) {
+		return "";
+	}
+
+	const normalizedLimit = normalizeBrailleCharactersPerLine(characterLimit);
+	const paragraphs = text.replace(/\r\n/g, "\n").split("\n");
+	return paragraphs.map((paragraph) => wrapBrailleParagraph(paragraph, normalizedLimit)).join("\n");
+}
+
+function wrapBrailleParagraph(paragraph, characterLimit) {
+	if (!paragraph) {
+		return "";
+	}
+
+	const tokens = paragraph.match(/\S+\s*/g) || [paragraph];
+	const lines = [];
+	let currentLine = "";
+
+	tokens.forEach((token) => {
+		const cleanedToken = token.replace(/\s+$/u, "");
+		const hasTrailingSpace = /\s+$/u.test(token);
+		if (!cleanedToken) {
+			return;
+		}
+
+		if (cleanedToken.length > characterLimit) {
+			if (currentLine) {
+				lines.push(currentLine);
+				currentLine = "";
+			}
+
+			let remainder = cleanedToken;
+			while (remainder.length > characterLimit) {
+				lines.push(remainder.slice(0, characterLimit));
+				remainder = remainder.slice(characterLimit);
+			}
+
+			currentLine = remainder;
+			return;
+		}
+
+		const candidateLine = currentLine ? `${currentLine} ${cleanedToken}` : cleanedToken;
+		if (candidateLine.length <= characterLimit) {
+			currentLine = candidateLine;
+			return;
+		}
+
+		if (currentLine) {
+			lines.push(currentLine);
+		}
+		currentLine = cleanedToken;
+
+		if (!hasTrailingSpace && currentLine.length === characterLimit) {
+			lines.push(currentLine);
+			currentLine = "";
+		}
+	});
+
+	if (currentLine) {
+		lines.push(currentLine);
+	}
+
+	return lines.join("\n");
 }
 
 function clearBrailleConverter() {
