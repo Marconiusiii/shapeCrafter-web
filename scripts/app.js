@@ -2224,9 +2224,13 @@ function printSvgDocument(source) {
 			return;
 		}
 
-		// Resolve font selection in the standalone SVG before opening the dialog.
-		printDocument.documentElement.getBoundingClientRect();
-		await printDocument.fonts?.ready;
+		try {
+			await prepareSvgPrintFonts(printWindow, printDocument);
+		} catch (error) {
+			cleanup();
+			showToast("A braille font could not be loaded. Check your connection and try Print/Emboss again.");
+			return;
+		}
 		printWindow.addEventListener("afterprint", cleanup, { once: true });
 		cleanupTimeout = window.setTimeout(cleanup, 60000);
 		requestAnimationFrame(() => {
@@ -2237,6 +2241,29 @@ function printSvgDocument(source) {
 
 	iframe.src = url;
 	document.body.appendChild(iframe);
+}
+
+async function prepareSvgPrintFonts(printWindow, printDocument) {
+	const fontSet = printDocument.fonts;
+	const declaredFamilies = new Set(Array.from(fontSet, (face) => face.family.replace(/^["']|["']$/g, "").toLowerCase()));
+	const appFonts = [];
+	for (const family of ["Braille29", "Braille36_US"]) {
+		if (declaredFamilies.has(family.toLowerCase())) {
+			continue;
+		}
+
+		const source = `url("https://blindsvg.com/pages/projects/files/${family}.ttf") format("truetype")`;
+		const face = new printWindow.FontFace(family, source);
+		fontSet.add(face);
+		appFonts.push(face);
+	}
+
+	// Lay out the SVG so the browser requests only the fonts its artwork uses.
+	printDocument.documentElement.getBoundingClientRect();
+	await fontSet.ready;
+	if (appFonts.some((face) => face.status === "error")) {
+		throw new Error("A shapeCrafter braille font failed to load.");
+	}
 }
 
 async function exportRaster() {
