@@ -99,7 +99,7 @@ var MEM = {
 				return capi.UTF16ToString(buffptr);
 			} else {
 				var start_index = buffptr >> 1;
-				var end_index = start_index + (capi.getValue(bufflenptr, "i32") >> 1);
+				var end_index = start_index + capi.getValue(bufflenptr, "i32");
 				var outstr_buff = capi.HEAPU16.slice(start_index, end_index);
 				return outstr_buff;
 			}
@@ -130,7 +130,7 @@ var MEM = {
 				return capi.UTF32ToString(buffptr);
 			} else {
 				var start_index = buffptr >> 2;
-				var end_index = start_index + (capi.getValue(bufflenptr, "i32") >> 2);
+				var end_index = start_index + capi.getValue(bufflenptr, "i32");
 				var outstr_buff = capi.HEAPU32.slice(start_index, end_index);
 				return outstr_buff;
 			}
@@ -208,6 +208,7 @@ IMPL.lou = {
 
 		var inbuff_ptr = this.mem.transfer(this.capi, inbuf);
 		var bufflen = this.mem.getBufferLength(inbuf);
+		var charlen = inbuf.length + 1;
 		var outbufflen = Math.max(bufflen * 8, bufflen + 512);
 		var outbuff_ptr = this.capi._malloc(outbufflen);
 
@@ -215,7 +216,7 @@ IMPL.lou = {
 		var strlen_ptr = this.capi._malloc(4);
 
 		this.capi.setValue(bufflen_ptr, outbufflen, "i32");
-		this.capi.setValue(strlen_ptr, bufflen, "i32");
+		this.capi.setValue(strlen_ptr, charlen, "i32");
 
 		var success = this.capi.ccall(backtranslate ?
 				'lou_backTranslateString' :

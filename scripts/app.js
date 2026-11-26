@@ -288,6 +288,20 @@ const elements = {
 	fileActionsMenu: document.getElementById("fileActionsMenu")
 };
 
+const brailleConverters = Array.from(document.querySelectorAll("[data-braille-source]")).map((sourceInput) => {
+	const container = sourceInput.closest(".reference-content");
+	return {
+		sourceInput,
+		gradeSelect: container.querySelector("[data-braille-grade]"),
+		charactersPerLineInput: container.querySelector("[data-braille-characters-per-line]"),
+		output: container.querySelector("[data-braille-output]"),
+		clearButton: container.querySelector("[data-braille-clear]"),
+		convertButton: container.querySelector("[data-braille-convert]"),
+		copyButton: container.querySelector("[data-braille-copy]"),
+		status: container.querySelector("[data-braille-status]")
+	};
+});
+
 document.getElementById("copyrightYear").textContent = new Date().getFullYear();
 
 document.getElementById("newFileButton").addEventListener("click", (event) => {
@@ -347,9 +361,17 @@ document.getElementById("resetShortcutButton").addEventListener("click", () => {
 	state.shortcuts = cloneShortcuts(defaultShortcuts);
 	syncShortcutInputs();
 });
-elements.clearBrailleInputButton.addEventListener("click", clearBrailleConverter);
-elements.convertBrailleButton.addEventListener("click", updateBrailleConversion);
-elements.copyBrailleOutputButton.addEventListener("click", copyBrailleOutput);
+brailleConverters.forEach((converter) => {
+	converter.clearButton.addEventListener("click", () => {
+		clearBrailleConverter(converter);
+	});
+	converter.convertButton.addEventListener("click", () => {
+		updateBrailleConversion(converter);
+	});
+	converter.copyButton.addEventListener("click", () => {
+		copyBrailleOutput(converter);
+	});
+});
 
 document.querySelectorAll("[data-close-dialog]").forEach((button) => {
 	button.addEventListener("click", () => {
@@ -675,12 +697,16 @@ function syncEditorSettingsAvailability() {
 function initBrailleConverter() {
 	if (typeof LiblouisEasyApiAsync !== "function") {
 		setBrailleConverterReady(false);
-		setBrailleConverterStatus("Braille converter is unavailable right now.", { persist: true });
+		brailleConverters.forEach((converter) => {
+			setBrailleConverterStatus("Braille converter is unavailable right now.", { persist: true }, converter.status);
+		});
 		return;
 	}
 
 	setBrailleConverterReady(false);
-	setBrailleConverterStatus("Loading braille converter.", { persist: true });
+	brailleConverters.forEach((converter) => {
+		setBrailleConverterStatus("Loading braille converter.", { persist: true }, converter.status);
+	});
 	state.brailleApi = new LiblouisEasyApiAsync({
 		capi: getPathFromOrigin("braille/build-no-tables-utf16.js"),
 		easyapi: getPathFromOrigin("braille/easy-api.js")
@@ -688,7 +714,9 @@ function initBrailleConverter() {
 	state.brailleApi.enableOnDemandTableLoading(getPathFromOrigin("braille/tables/"), () => {
 		state.brailleConverterReady = true;
 		setBrailleConverterReady(true);
-		setBrailleConverterStatus("Braille converter ready. Enter text and press Convert to Braille Unicode.");
+		brailleConverters.forEach((converter) => {
+			setBrailleConverterStatus("Braille converter ready. Enter text and press Convert to Braille Unicode.", {}, converter.status);
+		});
 	});
 }
 
@@ -697,14 +725,17 @@ function getPathFromOrigin(path) {
 }
 
 function setBrailleConverterReady(isReady) {
-	elements.brailleSourceInput.disabled = !isReady;
-	elements.brailleGradeSelect.disabled = !isReady;
-	elements.clearBrailleInputButton.disabled = !isReady;
-	elements.convertBrailleButton.disabled = !isReady;
-	elements.copyBrailleOutputButton.disabled = !isReady;
-	if (!isReady) {
-		elements.brailleOutput.value = "";
-	}
+	brailleConverters.forEach((converter) => {
+		converter.sourceInput.disabled = !isReady;
+		converter.gradeSelect.disabled = !isReady;
+		converter.charactersPerLineInput.disabled = !isReady;
+		converter.clearButton.disabled = !isReady;
+		converter.convertButton.disabled = !isReady;
+		converter.copyButton.disabled = !isReady;
+		if (!isReady) {
+			converter.output.value = "";
+		}
+	});
 }
 
 function openDialog(dialog, focusTarget) {
@@ -2930,15 +2961,15 @@ function showToast(message) {
 	}, MESSAGE_TIMEOUT_MS);
 }
 
-function setBrailleConverterStatus(message, options = {}) {
-	clearTimedMessage(elements.brailleConverterStatus);
+function setBrailleConverterStatus(message, options = {}, targetStatusElement = elements.brailleConverterStatus) {
+	clearTimedMessage(targetStatusElement);
 
 	if (!message) {
 		return;
 	}
 
 	window.setTimeout(() => {
-		setTimedMessage(elements.brailleConverterStatus, message, options);
+		setTimedMessage(targetStatusElement, message, options);
 	}, 40);
 }
 
@@ -2977,25 +3008,25 @@ function setTimedMessage(element, message, options = {}) {
 	}, MESSAGE_TIMEOUT_MS));
 }
 
-function updateBrailleConversion() {
+function updateBrailleConversion(converter = brailleConverters[0]) {
 	if (!state.brailleConverterReady || !state.brailleApi) {
 		return;
 	}
 
-	const sourceText = elements.brailleSourceInput.value;
+	const sourceText = converter.sourceInput.value;
 	if (!sourceText.trim()) {
-		elements.brailleOutput.value = "";
-		setBrailleConverterStatus("Enter text before converting to braille Unicode.");
+		converter.output.value = "";
+		setBrailleConverterStatus("Enter text before converting to braille Unicode.", {}, converter.status);
 		return;
 	}
 
-	setBrailleConverterStatus("Converting to braille Unicode.");
-	translateToBraille(sourceText, elements.brailleGradeSelect.value).then((braille) => {
-		elements.brailleOutput.value = formatBrailleLines(braille, normalizeBrailleCharactersPerLine(elements.brailleCharactersPerLineInput.value));
-		setBrailleConverterStatus(`${describeBrailleGrade(elements.brailleGradeSelect.value)} braille ready to copy.`);
+	setBrailleConverterStatus("Converting to braille Unicode.", {}, converter.status);
+	translateToBraille(sourceText, converter.gradeSelect.value).then((braille) => {
+		converter.output.value = formatBrailleLines(braille, normalizeBrailleCharactersPerLine(converter.charactersPerLineInput.value));
+		setBrailleConverterStatus(`${describeBrailleGrade(converter.gradeSelect.value)} braille ready to copy.`, {}, converter.status);
 	}).catch((error) => {
-		elements.brailleOutput.value = "";
-		setBrailleConverterStatus(error.message || "Braille conversion could not be completed.");
+		converter.output.value = "";
+		setBrailleConverterStatus(error.message || "Braille conversion could not be completed.", {}, converter.status);
 	});
 }
 
@@ -3121,31 +3152,31 @@ function wrapBrailleParagraph(paragraph, characterLimit) {
 	return lines.join("\n");
 }
 
-function clearBrailleConverter() {
-	elements.brailleSourceInput.value = "";
-	elements.brailleOutput.value = "";
-	setBrailleConverterStatus("");
-	elements.brailleSourceInput.focus();
+function clearBrailleConverter(converter = brailleConverters[0]) {
+	converter.sourceInput.value = "";
+	converter.output.value = "";
+	setBrailleConverterStatus("", {}, converter.status);
+	converter.sourceInput.focus();
 }
 
-async function copyBrailleOutput() {
-	if (!elements.brailleOutput.value) {
-		setBrailleConverterStatus("There is no braille Unicode to copy yet.");
+async function copyBrailleOutput(converter = brailleConverters[0]) {
+	if (!converter.output.value) {
+		setBrailleConverterStatus("There is no braille Unicode to copy yet.", {}, converter.status);
 		return;
 	}
 
 	try {
 		if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-			await navigator.clipboard.writeText(elements.brailleOutput.value);
+			await navigator.clipboard.writeText(converter.output.value);
 		} else {
-			elements.brailleOutput.focus();
-			elements.brailleOutput.select();
+			converter.output.focus();
+			converter.output.select();
 			document.execCommand("copy");
 		}
-		setBrailleConverterStatus("Braille Unicode copied.");
+		setBrailleConverterStatus("Braille Unicode copied.", {}, converter.status);
 		showToast("Braille Unicode copied.");
 	} catch (error) {
-		setBrailleConverterStatus("Braille Unicode could not be copied.");
+		setBrailleConverterStatus("Braille Unicode could not be copied.", {}, converter.status);
 	}
 }
 

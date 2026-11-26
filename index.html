@@ -48,15 +48,11 @@
 <section class="intro" id="homeView">
 <h1 id="homeHeading" tabindex="-1">shapeCrafter</h1>
 <details id="updatesDetails">
-<summary>Apr 23 Updates</summary>
+<summary>Jun 29 Updates</summary>
 <ul>
-<li>Print/Emboss fixed so it only prints the graphic in the editor, plus focus returns to the File Actions menu when the system print dialog closes.</li>
-<li>The starter gallerySVG files have been updated to follow the overall practices taught on BlindSVG. All text elements replaced with Braille29.</li>
-<li>New File now includes more page size choices, and the editor can autosave, save a copy, duplicate files, and revert back to the version you started from.</li>
-<li>The Braille Converter is working again with the available English tables, and its status messages now speak more reliably during repeated use.</li>
-<li>Braille29 and Braille36 US fonts are embedded in shapeCrafter, ensuring reliable braille output when adding braille into your drawings.</li>
-<li>Several Safari and VoiceOver fixes have been added to keep menus, settings, and other controls easier to move through.</li>
-<li>Render Delay and Autosave Interval now use visible number fields instead of sliders, making those settings easier to read and adjust.</li>
+<li>Refactored the Braille Converter so it can accept longer strings and blocks of text.</li>
+<li>Braille Converter now uses text areas, plus now has a line character limit so longer strings of braille will get automatically wrapped without splitting words or groups of characters.</li>
+<li>Added the Braille Converter to the Home Page directly, so it can be accessed without having to open or start a new file. The Braille Converter still exists in the editor view.</li>
 </ul>
 </details>
 
@@ -96,6 +92,47 @@
 </table>
 </div>
 </details>
+
+<div class="reference-panel braille-converter-section">
+<h2 id="homeBrailleConverterHeading">Braille Converter</h2>
+<details id="homeBrailleConverterDetails">
+<summary>Open Braille Converter</summary>
+<div class="reference-content">
+<p>Enter text, choose a UEB output grade, convert it to braille Unicode, and copy the result for use anywhere you need it.</p>
+
+<label for="homeBrailleSourceInput">Source Text</label>
+<textarea id="homeBrailleSourceInput" data-braille-source rows="6"></textarea>
+<div class="action-row braille-converter__actions">
+<button type="button" data-braille-clear>Clear Text</button>
+</div>
+
+<label for="homeBrailleGradeSelect">Braille Output Grade</label>
+<select id="homeBrailleGradeSelect" data-braille-grade>
+<option value="grade1">Grade 1 UEB</option>
+<option value="grade2">Grade 2 UEB</option>
+<option value="usGrade1">U.S. Grade 1</option>
+<option value="usGrade2">U.S. Grade 2</option>
+<option value="britishGrade1">British Grade 1</option>
+<option value="britishGrade2">British Grade 2</option>
+<option value="usMath">U.S. Math</option>
+</select>
+
+<label for="homeBrailleCharactersPerLineInput">Characters per Line</label>
+<input id="homeBrailleCharactersPerLineInput" data-braille-characters-per-line type="number" min="1" step="1" value="40" inputmode="numeric">
+<div class="action-row braille-converter__actions">
+<button type="button" data-braille-convert>Convert to Braille Unicode</button>
+</div>
+
+<label for="homeBrailleOutput">Braille Unicode Output</label>
+<textarea id="homeBrailleOutput" data-braille-output rows="8" readonly></textarea>
+<div class="action-row braille-converter__actions">
+<button type="button" data-braille-copy>Copy Braille Unicode</button>
+</div>
+
+<p data-braille-status class="status-message" role="alert" aria-live="assertive"></p>
+</div>
+</details>
+</div>
 </section>
 
 <section id="workspaceSection" hidden inert>
@@ -437,13 +474,13 @@
 <p>Enter text, choose a UEB output grade, convert it to braille Unicode, and copy the result into your SVG text code.</p>
 
 <label for="brailleSourceInput">Source Text</label>
-<textarea id="brailleSourceInput" rows="6"></textarea>
+<textarea id="brailleSourceInput" data-braille-source rows="6"></textarea>
 <div class="action-row braille-converter__actions">
-<button type="button" id="clearBrailleInputButton">Clear Text</button>
+<button type="button" id="clearBrailleInputButton" data-braille-clear>Clear Text</button>
 </div>
 
 <label for="brailleGradeSelect">Braille Output Grade</label>
-<select id="brailleGradeSelect">
+<select id="brailleGradeSelect" data-braille-grade>
 <option value="grade1">Grade 1 UEB</option>
 <option value="grade2">Grade 2 UEB</option>
 <option value="usGrade1">U.S. Grade 1</option>
@@ -454,18 +491,18 @@
 </select>
 
 <label for="brailleCharactersPerLineInput">Characters per Line</label>
-<input id="brailleCharactersPerLineInput" type="number" min="1" step="1" value="40" inputmode="numeric">
+<input id="brailleCharactersPerLineInput" data-braille-characters-per-line type="number" min="1" step="1" value="40" inputmode="numeric">
 <div class="action-row braille-converter__actions">
-<button type="button" id="convertBrailleButton">Convert to Braille Unicode</button>
+<button type="button" id="convertBrailleButton" data-braille-convert>Convert to Braille Unicode</button>
 </div>
 
 <label for="brailleOutput">Braille Unicode Output</label>
-<textarea id="brailleOutput" rows="8" readonly></textarea>
+<textarea id="brailleOutput" data-braille-output rows="8" readonly></textarea>
 <div class="action-row braille-converter__actions">
-<button type="button" id="copyBrailleOutputButton">Copy Braille Unicode</button>
+<button type="button" id="copyBrailleOutputButton" data-braille-copy>Copy Braille Unicode</button>
 </div>
 
-<p id="brailleConverterStatus" class="status-message" role="alert" aria-live="assertive"></p>
+<p id="brailleConverterStatus" data-braille-status class="status-message" role="alert" aria-live="assertive"></p>
 </div>
 </details>
 </div>
@@ -474,7 +511,7 @@
 </main>
 
 <footer class="site-footer">
-<p>&copy;<span id="copyrightYear"></span> <a href="mailto:hello@blindsvg.com">Marco Salsiccia</a> v.1.4.1</p>
+<p>&copy;<span id="copyrightYear"></span> <a href="mailto:hello@blindsvg.com">Marco Salsiccia</a> v.1.5.0</p>
 </footer>
 
 <main id="fullscreenView" hidden inert aria-labelledby="fullscreenGraphicHeading">

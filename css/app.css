@@ -130,6 +130,7 @@ dialog {
 #updatesDetails,
 #helpDetails,
 #fileLibraryDetails,
+#homeBrailleConverterDetails,
 #editorSettingsDetails,
 .primitive-panel details,
 #svgCodeReferenceDetails,
@@ -145,6 +146,7 @@ dialog {
 #updatesDetails summary,
 #helpDetails summary,
 #fileLibraryDetails summary,
+#homeBrailleConverterDetails summary,
 #editorSettingsDetails summary,
 .primitive-panel summary,
 #svgCodeReferenceDetails summary,
@@ -157,6 +159,7 @@ dialog {
 #updatesDetails[open],
 #helpDetails[open],
 #fileLibraryDetails[open],
+#homeBrailleConverterDetails[open],
 #editorSettingsDetails[open],
 .primitive-panel details[open],
 #svgCodeReferenceDetails[open],
@@ -282,6 +285,7 @@ dialog {
 }
 
 #svgCodeReferenceDetails,
+#homeBrailleConverterDetails,
 #brailleConverterDetails {
 	display: grid;
 	gap: 1rem;
@@ -289,6 +293,7 @@ dialog {
 }
 
 #svgCodeReferenceDetails[open],
+#homeBrailleConverterDetails[open],
 #brailleConverterDetails[open] {
 	background: #fff;
 }
@@ -937,6 +942,7 @@ code {
 	#updatesDetails,
 	#helpDetails,
 	#fileLibraryDetails,
+	#homeBrailleConverterDetails,
 	#editorSettingsDetails,
 	.primitive-panel details,
 	#svgCodeReferenceDetails,
@@ -957,6 +963,7 @@ code {
 	#updatesDetails[open],
 	#helpDetails[open],
 	#fileLibraryDetails[open],
+	#homeBrailleConverterDetails[open],
 	#editorSettingsDetails[open],
 	.primitive-panel details[open],
 	#svgCodeReferenceDetails[open],
