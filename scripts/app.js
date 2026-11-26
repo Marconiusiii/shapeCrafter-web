@@ -211,7 +211,6 @@ const elements = {
 	autosaveToggle: document.getElementById("autosaveToggle"),
 	autosaveMinutesInput: document.getElementById("autosaveMinutesInput"),
 	editorSettingsDetails: document.getElementById("editorSettingsDetails"),
-	editorSettingsBody: document.getElementById("editorSettingsBody"),
 	svgEditor: document.getElementById("svgEditor"),
 	statusMessage: document.getElementById("statusMessage"),
 	editorAnnouncer: document.getElementById("editorAnnouncer"),
@@ -233,6 +232,8 @@ const elements = {
 	primitiveList: document.getElementById("primitiveList"),
 	primitiveSelect: document.getElementById("primitiveSelect"),
 	addSelectedPrimitiveButton: document.getElementById("addSelectedPrimitiveButton"),
+	editorMobileTools: document.querySelector(".editor-mobile-tools"),
+	primitivePanel: document.querySelector(".primitive-panel"),
 	newFileDialog: document.getElementById("newFileDialog"),
 	newFileForm: document.getElementById("newFileForm"),
 	newFileDialogHeading: document.getElementById("newFileDialogHeading"),
@@ -316,6 +317,8 @@ const brailleConverters = Array.from(document.querySelectorAll("[data-braille-so
 
 const rasterDimensionFields = [elements.exportWidthInput, elements.exportHeightInput, elements.exportDpiInput];
 const rasterExportFields = [elements.exportTypeInput, ...rasterDimensionFields];
+const compactEditorQuery = window.matchMedia("(max-width: 56rem)");
+compactEditorQuery.addEventListener("change", syncEditorElementMenu);
 
 document.getElementById("copyrightYear").textContent = new Date().getFullYear();
 
@@ -367,8 +370,8 @@ document.getElementById("jumpToLineButton").addEventListener("click", (event) =>
 	state.lastFocusedTrigger = event.currentTarget;
 	openDialog(elements.jumpDialog, elements.jumpDialogHeading);
 });
-document.getElementById("exportRasterButton").addEventListener("click", (event) => {
-	state.lastFocusedTrigger = event.currentTarget;
+document.getElementById("exportRasterButton").addEventListener("click", () => {
+	state.lastFocusedTrigger = elements.fileActionsButton;
 	syncExportDimensionsFromSvg();
 	closeFileActionsMenu();
 	openDialog(elements.exportDialog, elements.exportDialogHeading);
@@ -484,8 +487,20 @@ elements.jumpForm.addEventListener("submit", (event) => {
 	focusEditorLine(line);
 });
 
-[elements.shortcutsDialog, elements.newFileDialog, elements.templateDialog, elements.shapeDialog, elements.jumpDialog, elements.quickAddDialog, elements.exportDialog, elements.errorDialog, elements.deleteDialog].forEach((dialog) => {
+document.querySelectorAll("dialog").forEach((dialog) => {
 	dialog.addEventListener("close", handleDialogClose);
+});
+
+document.querySelectorAll("details").forEach((disclosure) => {
+	const syncContent = () => {
+		for (const child of disclosure.children) {
+			if (child.localName !== "summary") {
+				syncRegion(child, disclosure.open);
+			}
+		}
+	};
+	disclosure.addEventListener("toggle", syncContent);
+	syncContent();
 });
 
 elements.exportForm.addEventListener("submit", async (event) => {
@@ -558,7 +573,7 @@ elements.svgEditor.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-	if (event.key === "Escape" && !elements.fullscreenView.hidden) {
+	if (event.key === "Escape" && !elements.fullscreenView.hidden && !getOpenDialogId()) {
 		event.preventDefault();
 		closeFullscreenGraphic();
 		return;
@@ -598,6 +613,8 @@ syncEditorSettingsAvailability();
 if (brailleConverters.some((converter) => converter.disclosure.open && !converter.disclosure.closest("[hidden]"))) {
 	initBrailleConverter();
 }
+// Keep inactive dialogs out of the live document so Safari can discard their native menus.
+document.querySelectorAll("dialog:not([open])").forEach((dialog) => dialog.remove());
 
 function openShortcutsDialog() {
 	syncShortcutInputs();
@@ -713,10 +730,7 @@ function syncRenderSoundAvailability() {
 }
 
 function syncEditorSettingsAvailability() {
-	const isOpen = elements.editorSettingsDetails.hasAttribute("open");
-	elements.editorSettingsBody.hidden = !isOpen;
-
-	if (isOpen) {
+	if (elements.editorSettingsDetails.open) {
 		syncSettingsInputs();
 	}
 }
@@ -792,6 +806,10 @@ function setBrailleConverterReady(isReady) {
 function openDialog(dialog, focusTarget) {
 	state.pendingFocusTarget = null;
 	state.shouldRestoreFocus = true;
+	if (!dialog.isConnected) {
+		document.body.appendChild(dialog);
+	}
+	syncRegion(dialog, true);
 	dialog.showModal();
 	updateDocumentTitle({ dialog: dialog.id });
 	requestAnimationFrame(() => {
@@ -803,9 +821,16 @@ function closeDialog(dialog, options = {}) {
 	state.shouldRestoreFocus = options.restoreFocus !== false;
 	state.pendingFocusTarget = options.nextFocusTarget || null;
 	dialog.close();
+	syncRegion(dialog, false);
 }
 
-function handleDialogClose() {
+function handleDialogClose(event) {
+	const dialog = event.currentTarget;
+	if (dialog.open) {
+		return;
+	}
+	syncRegion(dialog, false);
+	dialog.remove();
 	if (state.pendingFocusTarget) {
 		requestAnimationFrame(() => {
 			state.pendingFocusTarget.focus();
@@ -1784,7 +1809,21 @@ function setActiveView(viewName) {
 	syncRegion(elements.workspaceSection, !showFullscreen && viewName === "editor");
 	syncRegion(elements.editorView, !showFullscreen && viewName === "editor");
 	syncRegion(elements.fullscreenView, showFullscreen);
+	syncEditorElementMenu();
 	updateDocumentTitle({ view: viewName });
+}
+
+function syncEditorElementMenu() {
+	const editorVisible = !elements.editorView.hidden;
+	const compact = editorVisible && compactEditorQuery.matches;
+	const tools = elements.editorMobileTools;
+	syncRegion(elements.primitivePanel, editorVisible && !compact);
+	syncRegion(tools, compact);
+	if (compact && !tools.isConnected) {
+		elements.errorPanel.before(tools);
+	} else if (!compact) {
+		tools.remove();
+	}
 }
 
 function moveFileActionsToHost(host) {
@@ -2522,7 +2561,7 @@ function getRasterSizeError(width, height, units) {
 }
 
 function setRasterFieldError(input, message) {
-	const error = document.getElementById(`${input.id}Error`);
+	const error = elements.exportForm.querySelector(`#${input.id}Error`);
 	if (error.textContent !== message) {
 		error.textContent = message;
 	}

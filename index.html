@@ -195,7 +195,7 @@
 
 <section class="editor-panel" aria-labelledby="svgEditorHeading">
 <h2 id="svgEditorHeading">SVG Editor</h2>
-<div class="editor-mobile-tools">
+<div class="editor-mobile-tools" hidden inert>
 <div class="editor-mobile-tools__picker">
 <label for="primitiveSelect">SVG Element</label>
 <div class="editor-mobile-tools__picker-controls">
@@ -527,7 +527,7 @@
 </div>
 </main>
 
-<dialog id="newFileDialog">
+<dialog id="newFileDialog" hidden inert>
 <form method="dialog" id="newFileForm">
 <h2 id="newFileDialogHeading" tabindex="-1">Create a New SVG File</h2>
 <p>Enter the file details that shapeCrafter should use to generate your opening SVG tag and title tag.</p>
@@ -568,7 +568,7 @@
 </form>
 </dialog>
 
-<dialog id="templateDialog">
+<dialog id="templateDialog" hidden inert>
 <form method="dialog" id="templateForm">
 <h2 id="templateDialogHeading" tabindex="-1">Start File from Template</h2>
 <p>Choose a starter SVG and shapeCrafter will open it as a new file in the editor.</p>
@@ -579,7 +579,7 @@
 </form>
 </dialog>
 
-<dialog id="shapeDialog">
+<dialog id="shapeDialog" hidden inert>
 <form method="dialog" id="shapeForm">
 <h2 id="shapeDialogTitle" tabindex="-1">Add Shape</h2>
 <p id="shapeDialogDescription">Enter the attributes for the selected SVG primitive.</p>
@@ -591,7 +591,7 @@
 </form>
 </dialog>
 
-<dialog id="jumpDialog">
+<dialog id="jumpDialog" hidden inert>
 <form method="dialog" id="jumpForm">
 <h2 id="jumpDialogHeading" tabindex="-1">Jump to Line</h2>
 <p>Enter a line number in the editor.</p>
@@ -604,7 +604,7 @@
 </form>
 </dialog>
 
-<dialog id="shortcutsDialog">
+<dialog id="shortcutsDialog" hidden inert>
 <form method="dialog" id="shortcutsForm">
 <h2 id="shortcutsDialogHeading" tabindex="-1">Keyboard Shortcuts</h2>
 <p>Set your preferred shortcuts for these shapeCrafter Code Editor actions.</p>
@@ -677,7 +677,7 @@
 </form>
 </dialog>
 
-<dialog id="quickAddDialog">
+<dialog id="quickAddDialog" hidden inert>
 <form method="dialog" id="quickAddForm">
 <h2 id="quickAddDialogHeading" tabindex="-1">Quick Add SVG Element</h2>
 <p>Choose an SVG element to insert at the current cursor position.</p>
@@ -688,7 +688,7 @@
 </form>
 </dialog>
 
-<dialog id="exportDialog">
+<dialog id="exportDialog" hidden inert>
 <form method="dialog" id="exportForm" novalidate>
 <h2 id="exportDialogHeading" tabindex="-1">Export Raster</h2>
 <p>Choose the output format, pixel size, and DPI for the raster export.</p>
@@ -736,7 +736,7 @@
 </form>
 </dialog>
 
-<dialog id="errorDialog">
+<dialog id="errorDialog" hidden inert>
 <form method="dialog" id="errorForm">
 <h2 id="errorDialogHeading" tabindex="-1">SVG Rendering Error</h2>
 <p id="errorDialogSummary">The SVG could not be rendered.</p>
@@ -748,7 +748,7 @@
 </form>
 </dialog>
 
-<dialog id="deleteDialog">
+<dialog id="deleteDialog" hidden inert>
 <form method="dialog" id="deleteForm">
 <h2 id="deleteDialogHeading" tabindex="-1">Delete Saved File</h2>
 <p id="deleteDialogMessage">This file will be removed from this browser.</p>
