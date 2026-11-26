@@ -8,6 +8,8 @@ const BRAILLE_FONT_FAMILIES = ["Braille29", "Braille36_US"];
 const MESSAGE_TIMEOUT_MS = 5000;
 const MESSAGE_FADE_MS = 240;
 const AUTOSAVE_MINUTES_DEFAULT = 5;
+const MAX_RASTER_EDGE = 8192;
+const MAX_RASTER_PIXELS = 20_000_000;
 const TEMPLATE_MANIFEST_PATH = "templates/templates.json";
 const BRAILLE_TABLES = {
 	grade1: "en-ueb-g1.ctb",
@@ -160,6 +162,7 @@ const state = {
 	exportSyncSource: "",
 	exportBaseWidthPx: 1000,
 	exportBaseHeightPx: 1000,
+	rasterExportPending: false,
 	brailleConverterReady: false,
 	brailleWorker: null,
 	brailleRequestId: 0,
@@ -268,6 +271,7 @@ const elements = {
 	exportDialog: document.getElementById("exportDialog"),
 	exportDialogHeading: document.getElementById("exportDialogHeading"),
 	exportForm: document.getElementById("exportForm"),
+	exportErrorMessage: document.getElementById("exportErrorMessage"),
 	errorDialog: document.getElementById("errorDialog"),
 	errorForm: document.getElementById("errorForm"),
 	errorDialogHeading: document.getElementById("errorDialogHeading"),
@@ -412,12 +416,22 @@ elements.fileNameInput.addEventListener("invalid", () => {
 elements.exportUnitsInput.addEventListener("change", syncExportUnits);
 elements.exportWidthInput.addEventListener("input", () => syncExportDimensionPair("width"));
 elements.exportHeightInput.addEventListener("input", () => syncExportDimensionPair("height"));
-elements.exportWidthInput.addEventListener("input", validateExportInputs);
-elements.exportHeightInput.addEventListener("input", validateExportInputs);
-elements.exportDpiInput.addEventListener("input", validateExportDpiInput);
-elements.exportWidthInput.addEventListener("invalid", () => validateExportDimensionInput(elements.exportWidthInput, "width"));
-elements.exportHeightInput.addEventListener("invalid", () => validateExportDimensionInput(elements.exportHeightInput, "height"));
-elements.exportDpiInput.addEventListener("invalid", validateExportDpiInput);
+elements.exportDpiInput.addEventListener("input", validateExportInputs);
+elements.exportWidthInput.addEventListener("invalid", () => {
+	if (!elements.exportWidthInput.validity.customError) {
+		validateExportDimensionInput(elements.exportWidthInput, "width");
+	}
+});
+elements.exportHeightInput.addEventListener("invalid", () => {
+	if (!elements.exportHeightInput.validity.customError) {
+		validateExportDimensionInput(elements.exportHeightInput, "height");
+	}
+});
+elements.exportDpiInput.addEventListener("invalid", () => {
+	if (!elements.exportDpiInput.validity.customError) {
+		validateExportDpiInput();
+	}
+});
 elements.liveViewToggle.addEventListener("change", handleLiveViewChange);
 elements.renderDelayInput.addEventListener("input", handleRenderDelayChange);
 elements.renderSoundToggle.addEventListener("change", handleRenderSoundChange);
@@ -484,15 +498,24 @@ elements.jumpForm.addEventListener("submit", (event) => {
 
 elements.exportForm.addEventListener("submit", async (event) => {
 	event.preventDefault();
+	if (state.rasterExportPending) {
+		return;
+	}
+	state.rasterExportPending = true;
+	setRasterExportError();
 	try {
-		await exportRaster();
+		if (!await exportRaster()) {
+			return;
+		}
 		closeDialog(elements.exportDialog, { restoreFocus: false });
 		requestAnimationFrame(() => {
 			elements.fileActionsButton.focus();
 		});
 		setStatus("Raster export downloaded.");
 	} catch (error) {
-		setStatus(error.message);
+		setRasterExportError(error.message);
+	} finally {
+		state.rasterExportPending = false;
 	}
 });
 
@@ -2431,7 +2454,7 @@ async function exportRaster() {
 	}
 
 	if (!validateExportForm()) {
-		throw new Error("Please correct the export settings and try again.");
+		return false;
 	}
 
 	const width = Number(elements.exportWidthInput.value);
@@ -2440,35 +2463,75 @@ async function exportRaster() {
 	const dpi = Number(elements.exportDpiInput.value);
 	const units = elements.exportUnitsInput.value;
 	const pixelSize = convertExportDimensionsToPixels(width, height, units, dpi);
-	const canvas = document.createElement("canvas");
-	canvas.width = Math.max(1, Math.round(pixelSize.width));
-	canvas.height = Math.max(1, Math.round(pixelSize.height));
-	const context = canvas.getContext("2d");
-
-	if (type === "image/jpeg") {
-		context.fillStyle = "#ffffff";
-		context.fillRect(0, 0, canvas.width, canvas.height);
+	const pixelWidth = Math.max(1, Math.round(pixelSize.width));
+	const pixelHeight = Math.max(1, Math.round(pixelSize.height));
+	if (!validateRasterSize(pixelWidth, pixelHeight, units)) {
+		return false;
 	}
 
+	const filename = elements.currentFileHeading.textContent.replace(/\.svg$/i, "") || "drawing";
 	const image = await loadSvgImage(source);
-	context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-	const blob = await new Promise((resolve) => {
-		canvas.toBlob(resolve, type, 0.95);
-	});
-
-	if (!blob) {
-		throw new Error("The raster export could not be created.");
+	const canvas = document.createElement("canvas");
+	let blob;
+	try {
+		canvas.width = pixelWidth;
+		canvas.height = pixelHeight;
+		const context = canvas.getContext("2d");
+		if (!context) {
+			throw new Error("Canvas unavailable.");
+		}
+		if (type === "image/jpeg") {
+			context.fillStyle = "#ffffff";
+			context.fillRect(0, 0, pixelWidth, pixelHeight);
+		}
+		context.drawImage(image, 0, 0, pixelWidth, pixelHeight);
+		blob = await new Promise((resolve) => {
+			canvas.toBlob(resolve, type, 0.95);
+		});
+		if (!blob) {
+			throw new Error("Canvas encoding failed.");
+		}
+	} catch {
+		throw new Error(`The browser could not create the image at this size. ${getRasterSizeCorrection(units)}`);
+	} finally {
+		canvas.width = 0;
+		canvas.height = 0;
 	}
 
 	const finalBlob = type === "image/png" ? await writePngDpiMetadata(blob, dpi) : blob;
 
 	const extension = mimeToExtension(type);
-	const filename = elements.currentFileHeading.textContent.replace(/\.svg$/i, "") || "drawing";
 	triggerDownload(finalBlob, `${filename}.${extension}`);
+	return true;
+}
+
+function getRasterSizeCorrection(units) {
+	return units === "px" || units === "percent" ? "Reduce the output width or height." : "Reduce the DPI or output dimensions.";
+}
+
+function validateRasterSize(width, height, units) {
+	const widthTooLarge = width > MAX_RASTER_EDGE;
+	const heightTooLarge = height > MAX_RASTER_EDGE;
+	if (Number.isFinite(width * height) && !widthTooLarge && !heightTooLarge && width * height <= MAX_RASTER_PIXELS) {
+		return true;
+	}
+
+	const dimensionInput = heightTooLarge && !widthTooLarge ? elements.exportHeightInput : elements.exportWidthInput;
+	const input = units === "px" || units === "percent" ? dimensionInput : elements.exportDpiInput;
+	const limit = widthTooLarge || heightTooLarge ? "Each side must be 8,192 pixels or less." : "The image must contain 20 million pixels or fewer.";
+	input.setCustomValidity(`${limit} ${getRasterSizeCorrection(units)}`);
+	input.reportValidity();
+	input.focus();
+	return false;
+}
+
+function setRasterExportError(message = "") {
+	elements.exportErrorMessage.textContent = message;
+	elements.exportErrorMessage.hidden = !message;
 }
 
 function syncExportDimensionsFromSvg() {
+	setRasterExportError();
 	const source = elements.svgEditor.value.trim();
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(source, "image/svg+xml");
@@ -2603,6 +2666,7 @@ function formatExportNumber(value) {
 }
 
 function validateExportInputs() {
+	setRasterExportError();
 	validateExportDimensionInput(elements.exportWidthInput, "width");
 	validateExportDimensionInput(elements.exportHeightInput, "height");
 	validateExportDpiInput();
