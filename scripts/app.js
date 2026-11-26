@@ -314,6 +314,9 @@ const brailleConverters = Array.from(document.querySelectorAll("[data-braille-so
 	};
 });
 
+const rasterDimensionFields = [elements.exportWidthInput, elements.exportHeightInput, elements.exportDpiInput];
+const rasterExportFields = [elements.exportTypeInput, ...rasterDimensionFields];
+
 document.getElementById("copyrightYear").textContent = new Date().getFullYear();
 
 document.getElementById("newFileButton").addEventListener("click", (event) => {
@@ -415,27 +418,12 @@ elements.fileNameInput.addEventListener("invalid", () => {
 
 elements.exportUnitsInput.addEventListener("change", syncExportUnits);
 elements.exportTypeInput.addEventListener("change", () => {
-	elements.exportTypeInput.setCustomValidity("");
+	setRasterFieldError(elements.exportTypeInput, "");
 	setRasterExportError();
 });
 elements.exportWidthInput.addEventListener("input", () => syncExportDimensionPair("width"));
 elements.exportHeightInput.addEventListener("input", () => syncExportDimensionPair("height"));
 elements.exportDpiInput.addEventListener("input", validateExportInputs);
-elements.exportWidthInput.addEventListener("invalid", () => {
-	if (!elements.exportWidthInput.validity.customError) {
-		validateExportDimensionInput(elements.exportWidthInput, "width");
-	}
-});
-elements.exportHeightInput.addEventListener("invalid", () => {
-	if (!elements.exportHeightInput.validity.customError) {
-		validateExportDimensionInput(elements.exportHeightInput, "height");
-	}
-});
-elements.exportDpiInput.addEventListener("invalid", () => {
-	if (!elements.exportDpiInput.validity.customError) {
-		validateExportDpiInput();
-	}
-});
 elements.liveViewToggle.addEventListener("change", handleLiveViewChange);
 elements.renderDelayInput.addEventListener("input", handleRenderDelayChange);
 elements.renderSoundToggle.addEventListener("change", handleRenderSoundChange);
@@ -2457,21 +2445,14 @@ async function exportRaster() {
 		throw new Error("There is no SVG code to export.");
 	}
 
-	if (!validateExportForm()) {
+	const size = validateExportForm();
+	if (!size) {
 		return false;
 	}
 
-	const width = Number(elements.exportWidthInput.value);
-	const height = Number(elements.exportHeightInput.value);
 	const type = elements.exportTypeInput.value;
 	const dpi = Number(elements.exportDpiInput.value);
-	const units = elements.exportUnitsInput.value;
-	const pixelSize = convertExportDimensionsToPixels(width, height, units, dpi);
-	const pixelWidth = Math.max(1, Math.round(pixelSize.width));
-	const pixelHeight = Math.max(1, Math.round(pixelSize.height));
-	if (!validateRasterSize(pixelWidth, pixelHeight, units)) {
-		return false;
-	}
+	const { width: pixelWidth, height: pixelHeight } = size;
 
 	const filename = elements.currentFileHeading.textContent.replace(/\.svg$/i, "") || "drawing";
 	const image = await loadSvgImage(source);
@@ -2506,7 +2487,8 @@ async function exportRaster() {
 		const message = type === "image/webp" ? "This browser can't export WebP. Choose PNG or JPG."
 			: type === "image/jpeg" ? "This browser can't export JPG. Choose PNG."
 				: "This browser couldn't export PNG. Choose another file type.";
-		reportRasterFieldError(elements.exportTypeInput, message);
+		setRasterFieldError(elements.exportTypeInput, message);
+		elements.exportTypeInput.focus();
 		return false;
 	}
 
@@ -2517,31 +2499,44 @@ async function exportRaster() {
 	return true;
 }
 
-function validateRasterSize(width, height, units) {
+function getRasterSizeError(width, height, units) {
 	const widthTooLarge = width > MAX_RASTER_EDGE;
 	const heightTooLarge = height > MAX_RASTER_EDGE;
 	if (Number.isFinite(width * height) && !widthTooLarge && !heightTooLarge && width * height <= MAX_RASTER_PIXELS) {
-		return true;
+		return null;
 	}
 
 	if (units !== "px" && units !== "percent") {
-		reportRasterFieldError(elements.exportDpiInput, "This image is too large to export. Lower the DPI or reduce the width or height.");
-	} else if (widthTooLarge && heightTooLarge) {
-		reportRasterFieldError(elements.exportWidthInput, "This image is too large to export. Reduce both the width and height.");
-	} else if (widthTooLarge) {
-		reportRasterFieldError(elements.exportWidthInput, `The image is too wide. Reduce ${elements.exportWidthLabel.textContent}.`);
-	} else if (heightTooLarge) {
-		reportRasterFieldError(elements.exportHeightInput, `The image is too tall. Reduce ${elements.exportHeightLabel.textContent}.`);
-	} else {
-		reportRasterFieldError(elements.exportWidthInput, "This image is too large to export. Reduce the width or height.");
+		return [elements.exportDpiInput, "This image is too large to export. Lower the DPI or reduce the width or height."];
 	}
-	return false;
+	if (widthTooLarge && heightTooLarge) {
+		return [elements.exportWidthInput, "This image is too large to export. Reduce both the width and height."];
+	}
+	if (widthTooLarge) {
+		return [elements.exportWidthInput, `The image is too wide. Reduce ${elements.exportWidthLabel.textContent}.`];
+	}
+	if (heightTooLarge) {
+		return [elements.exportHeightInput, `The image is too tall. Reduce ${elements.exportHeightLabel.textContent}.`];
+	}
+	return [elements.exportWidthInput, "This image is too large to export. Reduce the width or height."];
 }
 
-function reportRasterFieldError(input, message) {
+function setRasterFieldError(input, message) {
+	const error = document.getElementById(`${input.id}Error`);
+	if (error.textContent !== message) {
+		error.textContent = message;
+	}
+	error.hidden = !message;
 	input.setCustomValidity(message);
-	input.reportValidity();
-	input.focus();
+	const descriptions = (input.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== error.id);
+	if (message) {
+		descriptions.push(error.id);
+	}
+	if (descriptions.length) {
+		input.setAttribute("aria-describedby", descriptions.join(" "));
+	} else {
+		input.removeAttribute("aria-describedby");
+	}
 }
 
 function setRasterExportError(message = "") {
@@ -2550,7 +2545,9 @@ function setRasterExportError(message = "") {
 
 function syncExportDimensionsFromSvg() {
 	setRasterExportError();
-	elements.exportTypeInput.setCustomValidity("");
+	for (const field of rasterExportFields) {
+		setRasterFieldError(field, "");
+	}
 	const source = elements.svgEditor.value.trim();
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(source, "image/svg+xml");
@@ -2686,22 +2683,39 @@ function formatExportNumber(value) {
 
 function validateExportInputs() {
 	setRasterExportError();
-	validateExportDimensionInput(elements.exportWidthInput, "width");
-	validateExportDimensionInput(elements.exportHeightInput, "height");
-	validateExportDpiInput();
+	if (rasterDimensionFields.some((field) => field.validity.customError)) {
+		validateExportForm(false);
+	}
 }
 
-function validateExportForm() {
-	validateExportInputs();
-	const fields = [elements.exportTypeInput, elements.exportWidthInput, elements.exportHeightInput, elements.exportDpiInput];
-	const firstInvalid = fields.find((input) => !input.validity.valid);
-
-	if (firstInvalid) {
-		firstInvalid.reportValidity();
-		firstInvalid.focus();
+function validateExportForm(moveFocus = true) {
+	const errors = new Map([
+		[elements.exportWidthInput, getExportDimensionError(elements.exportWidthInput, "width")],
+		[elements.exportHeightInput, getExportDimensionError(elements.exportHeightInput, "height")],
+		[elements.exportDpiInput, getExportDpiError()]
+	]);
+	let size = null;
+	if (![...errors.values()].some(Boolean)) {
+		const units = elements.exportUnitsInput.value;
+		const pixels = convertExportDimensionsToPixels(elements.exportWidthInput.valueAsNumber,
+			elements.exportHeightInput.valueAsNumber, units, elements.exportDpiInput.valueAsNumber);
+		size = { width: Math.max(1, Math.round(pixels.width)), height: Math.max(1, Math.round(pixels.height)) };
+		const sizeError = getRasterSizeError(size.width, size.height, units);
+		if (sizeError) {
+			errors.set(...sizeError);
+		}
 	}
-
-	return !firstInvalid;
+	for (const [field, message] of errors) {
+		setRasterFieldError(field, message);
+	}
+	const firstInvalid = rasterExportFields.find((input) => !input.validity.valid);
+	if (firstInvalid) {
+		if (moveFocus) {
+			firstInvalid.focus();
+		}
+		return null;
+	}
+	return size;
 }
 
 function updateExportLabels() {
@@ -2710,43 +2724,34 @@ function updateExportLabels() {
 	elements.exportHeightLabel.textContent = `Height in ${unitText}`;
 }
 
-function validateExportDimensionInput(input, dimensionName) {
-	input.setCustomValidity("");
-
+function getExportDimensionError(input, dimensionName) {
+	if (input.validity.badInput) {
+		return `Enter a number for the ${dimensionName}.`;
+	}
 	if (!input.value.trim()) {
-		input.setCustomValidity(`Please provide an output ${dimensionName}.`);
-		return false;
+		return `Enter an output ${dimensionName}.`;
 	}
-
-	const value = Number(input.value);
-	if (!Number.isFinite(value)) {
-		input.setCustomValidity(`Please provide a valid output ${dimensionName}.`);
-		return false;
+	if (input.validity.rangeUnderflow) {
+		return `Enter a ${dimensionName} of at least 0.01 ${describeExportUnit(elements.exportUnitsInput.value, 0.01)}.`;
 	}
-
-	if (value <= 0) {
-		input.setCustomValidity(`Output ${dimensionName} must be greater than 0 ${describeExportUnit(elements.exportUnitsInput.value, value)}.`);
-		return false;
+	if (input.validity.stepMismatch) {
+		return `Enter a ${dimensionName} with no more than two decimal places.`;
 	}
-
-	return true;
+	return "";
 }
 
-function validateExportDpiInput() {
-	elements.exportDpiInput.setCustomValidity("");
-
-	if (!elements.exportDpiInput.value.trim()) {
-		elements.exportDpiInput.setCustomValidity("Please provide a DPI value.");
-		return false;
+function getExportDpiError() {
+	const input = elements.exportDpiInput;
+	if (input.validity.badInput || input.validity.stepMismatch) {
+		return "Enter a whole number for DPI.";
 	}
-
-	const dpi = Number(elements.exportDpiInput.value);
-	if (!Number.isFinite(dpi) || dpi <= 0) {
-		elements.exportDpiInput.setCustomValidity("DPI must be greater than 0.");
-		return false;
+	if (!input.value.trim()) {
+		return "Enter a DPI value.";
 	}
-
-	return true;
+	if (input.validity.rangeUnderflow) {
+		return "Enter a DPI of 1 or more.";
+	}
+	return "";
 }
 
 function describeExportUnit(units, value) {

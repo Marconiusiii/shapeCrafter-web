@@ -689,7 +689,7 @@
 </dialog>
 
 <dialog id="exportDialog">
-<form method="dialog" id="exportForm">
+<form method="dialog" id="exportForm" novalidate>
 <h2 id="exportDialogHeading" tabindex="-1">Export Raster</h2>
 <p>Choose the output format, pixel size, and DPI for the raster export.</p>
 
@@ -699,6 +699,7 @@
 <option value="image/jpeg">JPG</option>
 <option value="image/webp">WEBP</option>
 </select>
+<p id="exportTypeInputError" hidden></p>
 
 <label for="exportUnitsInput">Output Units</label>
 <select id="exportUnitsInput" name="units">
@@ -717,12 +718,15 @@
 
 <label for="exportWidthInput" id="exportWidthLabel">Width in Pixels</label>
 <input id="exportWidthInput" name="width" type="number" min="0.01" value="1000" step="0.01" inputmode="decimal" required>
+<p id="exportWidthInputError" hidden></p>
 
 <label for="exportHeightInput" id="exportHeightLabel">Height in Pixels</label>
 <input id="exportHeightInput" name="height" type="number" min="0.01" value="1000" step="0.01" inputmode="decimal" required>
+<p id="exportHeightInputError" hidden></p>
 
 <label for="exportDpiInput">DPI</label>
 <input id="exportDpiInput" name="dpi" type="number" min="1" value="96" required>
+<p id="exportDpiInputError" hidden></p>
 <output id="exportErrorMessage"></output>
 
 <div class="dialog-actions">
