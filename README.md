@@ -51,7 +51,7 @@ Live View can be turned on if you want the render view to update automatically a
 
 Render Delay sets how long shapeCrafter waits before Live View updates the graphic.
 
-Autosave is on by default. When it is on, the current file is saved to the browser as you work. Autosave Interval lets you choose how often that save happens.
+Autosave is on by default. Use Autosave Interval to set how many minutes shapeCrafter waits after your first unsaved edit. You can keep typing while the timer runs. Last Saved, below the filename, updates only when the browser saves the file.
 
 Render Sound can be turned on if you want a short sound after pressing Render SVG while Live View is off. A successful render and a render error each have their own sound.
 
@@ -78,7 +78,9 @@ The File Actions menu gives you direct access to the main commands for the curre
 - rename the file
 - delete the file
 
-If you use Print/Emboss, shapeCrafter sends only the SVG graphic to the browser print flow so the output stays focused on the drawing itself.
+Choose Save to Browser to save without waiting for Autosave. If the browser cannot save your changes, choose Download SVG from File Actions to keep a copy of the code you are working on.
+
+Revert Back to includes the date and time of the version you opened. It brings that version back into the editor, even if you have saved or Autosave has run since then.
 
 ## Saved Files
 
@@ -90,24 +92,15 @@ Duplicate creates a new copy of the file and adds “copy” to the filename so 
 
 ## Exporting Raster Images
 
-Export Raster lets you convert the current SVG into a bitmap image.
+Choose Export Raster from File Actions to make a bitmap copy of your SVG. Choose a File Type and Output Units, then set the width, height, and DPI. Leave Scale Proportionately checked to keep the same proportions when you change either dimension.
 
-The Export Raster dialog lets you choose the settings for the output file.
+If an entry needs to be corrected, look for a message next to that setting. For an image that is too large, reduce the dimensions. If you are sizing the image in inches or another physical unit, lowering DPI can also help. If your browser cannot export the format you chose, try PNG or JPG.
 
-- the file type
-- the output units
-- the width
-- the height
-- the DPI
-- whether the image should scale proportionately
-
-This makes it easier to prepare a version for sharing or reference while keeping the original SVG file intact.
+When you finish or cancel the export, focus returns to File Actions.
 
 ## Printing And Embossing
 
-shapeCrafter is built so the print flow stays focused on the SVG itself.
-
-When you choose Print/Emboss, the goal is to match the experience of opening the SVG file directly in the browser and printing from there. The browser should receive the SVG graphic alone rather than the surrounding editor interface.
+Choose Print/Emboss Graphic from File Actions to send the artwork to the browser's print dialog. The surrounding editor and its controls are not part of the printout. Braille29 and Braille36_US are available for braille text when printing or embossing. Printing does not change your SVG code.
 
 ## SVG Code Reference
 
@@ -127,19 +120,19 @@ This material is meant to stay practical and readable while you code.
 
 ## Braille Converter
 
-The Braille Converter lets you enter text, choose a braille table, and convert the result into copyable braille Unicode.
+Open Braille Converter on the home screen or in the editor. You do not need to open a file to convert text.
 
-You can then place that braille directly into SVG text elements in your file.
+Enter or paste into Source Text, then choose a Braille Output Grade. The choices include Grades 1 and 2 for Unified English Braille (UEB), U.S. English, and British English, plus U.S. Math.
 
-The available options include English braille tables for Unified English Braille, U.S. English, British English, and math output now supported in the app.
+Set Characters per Line to the number of braille cells you want on each line. The default is 40. If a word will not fit on the current line, it moves to the next one. If a word or a string with no spaces is longer than a whole line, it will be split.
+
+Choose Convert to Braille Unicode, then Copy Braille Unicode. You can paste the result into your SVG text elements or use it outside shapeCrafter.
 
 ## Fonts
 
 shapeCrafter includes a Fonts Reference inside the SVG Code Reference. This gives you a quick guide to common font families and how to write `font-family` values in SVG.
 
-Braille29 and Braille36 US are also provided as direct download links in the app, and those fonts are loaded into shapeCrafter so braille text can be used more reliably in browser-based SVG work.
-
-Braille29 should be used at `29pt`, and Braille36 US should be used at `36pt`.
+For braille Unicode in an SVG text element, use `font-family="Braille29"` at `29pt` or `font-family="Braille36_US"` at `36pt`. Both fonts are available in shapeCrafter for preview and Print/Emboss. You can also download them from the Fonts Reference to use outside shapeCrafter.
 
 ## Keyboard Shortcuts
 
