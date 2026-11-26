@@ -1218,6 +1218,15 @@ function focusEditorLine(lineNumber) {
 
 function updateWorkspaceMeta(file) {
 	elements.currentFileHeading.textContent = file.name;
+	if (state.lastRenderedSvg) {
+		const title = getSvgPreviewTitle();
+		for (const canvas of [elements.renderPreviewCanvas, elements.fullscreenRenderCanvas]) {
+			const frame = canvas.querySelector(".svg-preview-frame");
+			if (frame) {
+				setSvgPreviewFrameTitle(frame, title);
+			}
+		}
+	}
 	elements.fileMeta.textContent = buildFileMetaText(file);
 	elements.renameCurrentFileButton.textContent = `Rename ${file.name}`;
 	elements.deleteCurrentFileButton.textContent = `Delete ${file.name}`;
@@ -1771,9 +1780,26 @@ function updateRenderedOutput(svg) {
 	showSvgInPreview(elements.renderPreviewCanvas);
 }
 
+function getSvgPreviewTitle() {
+	const title = Array.from(state.lastRenderedSvg.children).find((child) => child.namespaceURI === SVG_NAMESPACE && child.localName === "title");
+	const artworkTitle = title?.textContent.trim();
+	const projectName = elements.currentFileHeading.textContent.trim().replace(/\.svg$/i, "").trim();
+	return artworkTitle || (projectName && projectName.toLowerCase() !== "untitled" ? projectName : "SVG Artwork");
+}
+
+function setSvgPreviewFrameTitle(frame, title) {
+	frame.title = title;
+	const frameDocument = frame.contentDocument;
+	if (frameDocument?.URL === "about:srcdoc") {
+		frameDocument.title = title;
+	}
+}
+
 function showSvgInPreview(canvas) {
+	const title = getSvgPreviewTitle();
 	const existingFrame = canvas.querySelector(".svg-preview-frame");
 	if (existingFrame) {
+		setSvgPreviewFrameTitle(existingFrame, title);
 		const frameDocument = existingFrame.contentDocument;
 		if (frameDocument?.URL === "about:srcdoc") {
 			frameDocument.body.firstElementChild.replaceChildren(frameDocument.importNode(state.lastRenderedSvg, true));
@@ -1788,7 +1814,7 @@ function showSvgInPreview(canvas) {
 	const fullscreen = canvas === elements.fullscreenRenderCanvas;
 	const frame = document.createElement("iframe");
 	frame.className = "svg-preview-frame";
-	frame.title = "SVG artwork";
+	frame.title = title;
 	frame.setAttribute("sandbox", "allow-same-origin");
 	frame.addEventListener("load", () => {
 		if (!frame.isConnected || !state.lastRenderedSvg) {
@@ -1799,6 +1825,7 @@ function showSvgInPreview(canvas) {
 		if (frameDocument?.URL !== "about:srcdoc") {
 			return;
 		}
+		frameDocument.title = frame.title;
 		const artwork = frameDocument.body.firstElementChild;
 		artwork.replaceChildren(frameDocument.importNode(state.lastRenderedSvg, true));
 		if (fullscreen) {
@@ -1835,7 +1862,7 @@ function buildSvgPreviewDocument(fullscreen) {
 		<meta charset="utf-8">
 		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src ${fontSources.join(" ")} data:">
 		<meta name="referrer" content="no-referrer">
-		<title>SVG artwork</title>
+		<title>SVG Artwork</title>
 		<style>
 			${fontStyles}
 			body { margin: 0; }
