@@ -135,8 +135,11 @@ const defaultSettings = {
 	autosaveMinutes: AUTOSAVE_MINUTES_DEFAULT
 };
 
+const SAVE_FAILURE_MESSAGE = "Could not save to this browser. Choose Download SVG in File Actions to keep a copy.";
+
 const state = {
 	currentFileId: "",
+	currentFileSavedContent: "",
 	files: [],
 	templates: [],
 	currentErrors: [],
@@ -444,7 +447,9 @@ elements.newFileForm.addEventListener("submit", (event) => {
 	const width = elements.svgWidthInput.value.trim();
 	const height = elements.svgHeightInput.value.trim();
 	const file = createFileRecord(filename, viewBox, width, height, "", { sizePreset: preset });
-	finalizeCurrentSession({ save: true });
+	if (!finalizeCurrentSession()) {
+		return;
+	}
 	state.files = upsertFile(file);
 	persistFiles();
 	closeDialog(elements.newFileDialog, { restoreFocus: false });
@@ -552,7 +557,9 @@ document.getElementById("shortcutsForm").addEventListener("submit", (event) => {
 });
 
 elements.svgEditor.addEventListener("input", () => {
-	clearStatus();
+	if (elements.statusMessage.textContent !== SAVE_FAILURE_MESSAGE) {
+		clearStatus();
+	}
 	updateCurrentFileContent(elements.svgEditor.value);
 	if (elements.liveViewToggle.checked) {
 		scheduleLiveRender();
@@ -685,14 +692,18 @@ function handleAutosaveToggleChange() {
 	elements.autosaveMinutesInput.disabled = !state.settings.autosave;
 	persistSettings();
 	if (!state.settings.autosave) {
-		window.clearTimeout(state.autosaveTimeoutId);
+		cancelAutosave();
 		return;
 	}
 	scheduleAutosave();
 }
 
 function handleAutosaveMinutesChange() {
-	state.settings.autosaveMinutes = normalizeAutosaveMinutes(elements.autosaveMinutesInput.value);
+	const minutes = normalizeAutosaveMinutes(elements.autosaveMinutesInput.value);
+	if (minutes !== state.settings.autosaveMinutes) {
+		cancelAutosave();
+	}
+	state.settings.autosaveMinutes = minutes;
 	elements.autosaveMinutesInput.value = String(state.settings.autosaveMinutes);
 	persistSettings();
 	scheduleAutosave();
@@ -705,14 +716,23 @@ function scheduleLiveRender() {
 	}, state.settings.renderDelay * 1000);
 }
 
-function scheduleAutosave() {
+function cancelAutosave() {
 	window.clearTimeout(state.autosaveTimeoutId);
-	if (!state.settings.autosave || !state.currentFileId || !hasUnsavedChanges()) {
+	state.autosaveTimeoutId = 0;
+}
+
+function scheduleAutosave() {
+	if (!state.settings.autosave || !hasUnsavedChanges() || !elements.svgEditor.value.trim()) {
+		cancelAutosave();
+		return;
+	}
+	if (state.autosaveTimeoutId) {
 		return;
 	}
 
 	state.autosaveTimeoutId = window.setTimeout(() => {
-		saveCurrentFile({ announce: false, showToastMessage: false, source: "autosave" });
+		state.autosaveTimeoutId = 0;
+		saveCurrentFile({ announce: false, showToastMessage: false });
 	}, state.settings.autosaveMinutes * 60 * 1000);
 }
 
@@ -1083,7 +1103,9 @@ async function startFileFromTemplate(templateId) {
 		{ sizePreset: template.sizePreset }
 	);
 
-	finalizeCurrentSession({ save: true });
+	if (!finalizeCurrentSession()) {
+		return;
+	}
 	state.files = upsertFile(file);
 	persistFiles();
 	openEditorFile(file, { statusMessage: `Created ${file.name} from template.` });
@@ -1399,7 +1421,9 @@ function renderFileList() {
 }
 
 function openFile(fileId) {
-	finalizeCurrentSession({ save: true });
+	if (!finalizeCurrentSession()) {
+		return;
+	}
 	const file = loadFiles().find((item) => item.id === fileId);
 	if (!file) {
 		return;
@@ -1446,8 +1470,9 @@ function deleteFile(fileId) {
 	closeFileRowMenu();
 
 	if (state.currentFileId === fileId) {
-		window.clearTimeout(state.autosaveTimeoutId);
+		cancelAutosave();
 		state.currentFileId = "";
+		state.currentFileSavedContent = "";
 		state.currentSessionSnapshotContent = "";
 		state.currentSessionSnapshotAt = "";
 		elements.currentFileHeading.textContent = "Untitled";
@@ -1475,26 +1500,37 @@ function confirmDeleteFile() {
 function saveCurrentFile(options = {}) {
 	const {
 		announce = true,
-		showToastMessage = true,
-		source = "manual"
+		showToastMessage = true
 	} = options;
 
-	if (!elements.svgEditor.value.trim()) {
+	const content = elements.svgEditor.value;
+	if (!content.trim()) {
 		setStatus("There is no SVG code to save yet.");
 		return;
 	}
 
-	let file = state.currentFileId ? loadFiles().find((item) => item.id === state.currentFileId) : null;
-	if (!file) {
-		file = createFileRecord("untitled", "0 0 850 1100", "850", "1100");
-		state.currentFileId = file.id;
+	let file;
+	try {
+		const files = loadFiles({ strict: true });
+		file = files.find((item) => item.id === state.currentFileId);
+		if (!file) {
+			reportSaveFailure();
+			return;
+		}
+		file.content = content;
+		file.updatedAt = new Date().toISOString();
+		file.lastSavedAt = file.updatedAt;
+		persistFiles(files);
+	} catch (error) {
+		reportSaveFailure();
+		return;
 	}
 
-	file.content = elements.svgEditor.value;
-	file.updatedAt = new Date().toISOString();
-	file.lastSavedAt = file.updatedAt;
-	state.files = upsertFile(file);
-	persistFiles();
+	state.currentFileSavedContent = content;
+	cancelAutosave();
+	if (elements.statusMessage.textContent === SAVE_FAILURE_MESSAGE) {
+		clearStatus();
+	}
 	updateWorkspaceMeta(file);
 	renderFileList();
 	if (announce) {
@@ -1504,15 +1540,21 @@ function saveCurrentFile(options = {}) {
 	if (showToastMessage) {
 		showToast(`${file.name} saved`);
 	}
-	if (source === "manual" || source === "autosave") {
-		scheduleAutosave();
-	}
 	return file;
+}
+
+function reportSaveFailure() {
+	setStatus(SAVE_FAILURE_MESSAGE, { persist: true });
+	announceEditorChange(SAVE_FAILURE_MESSAGE);
+	if (getActiveView() === "fullscreen") {
+		showToast(SAVE_FAILURE_MESSAGE);
+	}
 }
 
 function saveCurrentFileAs() {
 	const currentFile = getCurrentFile();
 	if (!currentFile) {
+		reportSaveFailure();
 		return;
 	}
 
@@ -1530,8 +1572,12 @@ function saveCurrentFileAs() {
 		{ sizePreset: currentFile.sizePreset || "custom" }
 	);
 
-	state.files = upsertFile(nextFile);
-	persistFiles();
+	try {
+		persistFiles(upsertFile(nextFile, loadFiles({ strict: true })));
+	} catch (error) {
+		reportSaveFailure();
+		return;
+	}
 	openEditorFile(nextFile, { statusMessage: `Saved a new copy as ${nextFile.name}.` });
 }
 
@@ -1555,17 +1601,18 @@ function revertCurrentFileToSessionStart() {
 	elements.svgEditor.scrollTop = 0;
 }
 
-function upsertFile(file) {
-	const files = loadFiles().filter((item) => item.id !== file.id);
+function upsertFile(file, existingFiles = loadFiles()) {
+	const files = existingFiles.filter((item) => item.id !== file.id);
 	files.push(file);
 	return files;
 }
 
-function persistFiles() {
-	localStorage.setItem(STORAGE_KEY, JSON.stringify(state.files));
+function persistFiles(files = state.files) {
+	localStorage.setItem(STORAGE_KEY, JSON.stringify(files));
+	state.files = files;
 }
 
-function loadFiles() {
+function loadFiles({ strict = false } = {}) {
 	try {
 		return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]").map((file) => ({
 			...file,
@@ -1573,6 +1620,9 @@ function loadFiles() {
 			lastSavedAt: file.lastSavedAt || file.updatedAt
 		}));
 	} catch (error) {
+		if (strict) {
+			throw error;
+		}
 		return [];
 	}
 }
@@ -1588,6 +1638,7 @@ function openEditorFile(file, options = {}) {
 	} = options;
 
 	state.currentFileId = file.id;
+	state.currentFileSavedContent = file.content;
 	state.currentSessionSnapshotContent = file.content;
 	state.currentSessionSnapshotAt = file.lastSavedAt || file.updatedAt;
 	setActiveView("editor");
@@ -1599,32 +1650,27 @@ function openEditorFile(file, options = {}) {
 		setStatus(statusMessage);
 	}
 	focusActiveHeading(elements.currentFileHeading);
-	window.clearTimeout(state.autosaveTimeoutId);
+	cancelAutosave();
 	if (elements.liveViewToggle.checked) {
 		scheduleLiveRender();
 	}
 }
 
 function hasUnsavedChanges() {
-	const currentFile = getCurrentFile();
-	if (!currentFile) {
-		return false;
-	}
-
-	return elements.svgEditor.value !== currentFile.content;
+	return Boolean(state.currentFileId) && elements.svgEditor.value !== state.currentFileSavedContent;
 }
 
-function finalizeCurrentSession(options = {}) {
-	const save = options.save !== false;
-	if (!save || !state.currentFileId) {
-		return;
+function finalizeCurrentSession() {
+	if (!hasUnsavedChanges() || !elements.svgEditor.value.trim()) {
+		cancelAutosave();
+		return true;
 	}
 
-	saveCurrentFile({ announce: false, showToastMessage: false, source: "session" });
+	return Boolean(saveCurrentFile({ announce: false, showToastMessage: false }));
 }
 
 function handleBeforeUnload() {
-	finalizeCurrentSession({ save: true });
+	finalizeCurrentSession();
 }
 
 function buildSavedFileActions(file) {
@@ -1788,7 +1834,9 @@ function validateSvgSource(source, suppressErrors, renderSource) {
 }
 
 function returnHome() {
-	finalizeCurrentSession({ save: true });
+	if (!finalizeCurrentSession()) {
+		return;
+	}
 	closeFullscreenGraphic({ restoreFocus: false });
 	setActiveView("home");
 	clearStatus();
