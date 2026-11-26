@@ -1,0 +1,10 @@
+Liblouis 3.39.0 browser build and translation tables
+
+Upstream source: https://github.com/liblouis/liblouis/tree/v3.39.0
+Official JS build and table snapshot:
+https://github.com/liblouis/js-build/tree/47bc2631fe94133eef3813043a8d559d2a5de28b
+Source build tag: commit-2e775a
+
+build-no-tables-utf32.js and the tables named in worker.js are copied
+from that snapshot. Liblouis is licensed under LGPL-2.1-or-later.
+Individual translation and display tables carry their own notices.

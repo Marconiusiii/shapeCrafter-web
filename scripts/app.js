@@ -10,13 +10,13 @@ const MESSAGE_FADE_MS = 240;
 const AUTOSAVE_MINUTES_DEFAULT = 5;
 const TEMPLATE_MANIFEST_PATH = "templates/templates.json";
 const BRAILLE_TABLES = {
-	grade1: "unicode.dis,en-ueb-g1.ctb",
-	grade2: "unicode.dis,en-ueb-g2.ctb",
-	usGrade1: "unicode.dis,en-us-g1.ctb",
-	usGrade2: "unicode.dis,en-us-g2.ctb",
-	britishGrade1: "unicode.dis,en-gb-g1.utb",
-	britishGrade2: "unicode.dis,en-GB-g2.ctb",
-	usMath: "unicode.dis,en-us-mathtext.ctb"
+	grade1: "en-ueb-g1.ctb",
+	grade2: "en-ueb-g2.ctb",
+	usGrade1: "en-us-g1.ctb",
+	usGrade2: "en-us-g2.ctb",
+	britishGrade1: "en-gb-g1.utb",
+	britishGrade2: "en-GB-g2.ctb",
+	usMath: "en-us-mathtext.ctb"
 };
 
 const SIZE_PRESETS = {
@@ -160,7 +160,9 @@ const state = {
 	exportBaseWidthPx: 1000,
 	exportBaseHeightPx: 1000,
 	brailleConverterReady: false,
-	brailleApi: null,
+	brailleWorker: null,
+	brailleRequestId: 0,
+	brailleRequests: new Map(),
 	lastRenderedSvg: null,
 	printTarget: "preview"
 };
@@ -698,36 +700,56 @@ function syncEditorSettingsAvailability() {
 }
 
 function initBrailleConverter() {
-	if (typeof LiblouisEasyApiAsync !== "function") {
-		setBrailleConverterReady(false);
-		brailleConverters.forEach((converter) => {
-			setBrailleConverterStatus("Braille converter is unavailable right now.", { persist: true }, converter.status);
-		});
-		return;
-	}
-
 	setBrailleConverterReady(false);
 	brailleConverters.forEach((converter) => {
 		setBrailleConverterStatus("Loading braille converter.", { persist: true }, converter.status);
 	});
-	state.brailleApi = new LiblouisEasyApiAsync({
-		capi: getPathFromOrigin("braille/build-no-tables-utf16.js"),
-		easyapi: getPathFromOrigin("braille/easy-api.js")
-	});
-	state.brailleApi.enableOnDemandTableLoading(getPathFromOrigin("braille/tables/"), () => {
-		state.brailleConverterReady = true;
-		setBrailleConverterReady(true);
+	const unavailable = () => {
+		const message = "The Braille Converter could not load. Reload the page to try again.";
+		state.brailleWorker?.terminate();
+		state.brailleWorker = null;
+		setBrailleConverterReady(false);
+		for (const request of state.brailleRequests.values()) {
+			request.reject(new Error(message));
+		}
+		state.brailleRequests.clear();
 		brailleConverters.forEach((converter) => {
-			setBrailleConverterStatus("Braille converter ready. Enter text and press Convert to Braille Unicode.", {}, converter.status);
+			setBrailleConverterStatus(message, { persist: true }, converter.status);
 		});
-	});
-}
+	};
 
-function getPathFromOrigin(path) {
-	return new URL(path, window.location.href).pathname;
+	try {
+		const worker = new Worker(new URL("braille/worker.js", window.location.href));
+		state.brailleWorker = worker;
+		worker.addEventListener("error", unavailable);
+		worker.addEventListener("messageerror", unavailable);
+		worker.addEventListener("message", ({ data }) => {
+			if (data.startupFailed) {
+				unavailable();
+			} else if (data.ready) {
+				setBrailleConverterReady(true);
+				brailleConverters.forEach((converter) => {
+					setBrailleConverterStatus("Braille converter ready.", {}, converter.status);
+				});
+			} else {
+				const request = state.brailleRequests.get(data.id);
+				if (request) {
+					state.brailleRequests.delete(data.id);
+					if (typeof data.output === "string") {
+						request.resolve(data.output);
+					} else {
+						request.reject(new Error(data.error));
+					}
+				}
+			}
+		});
+	} catch {
+		unavailable();
+	}
 }
 
 function setBrailleConverterReady(isReady) {
+	state.brailleConverterReady = isReady;
 	brailleConverters.forEach((converter) => {
 		converter.sourceInput.disabled = !isReady;
 		converter.gradeSelect.disabled = !isReady;
@@ -3172,10 +3194,12 @@ function setTimedMessage(element, message, options = {}) {
 }
 
 function updateBrailleConversion(converter = brailleConverters[0]) {
-	if (!state.brailleConverterReady || !state.brailleApi) {
+	if (!state.brailleConverterReady) {
 		return;
 	}
 
+	const request = Symbol();
+	converter.request = request;
 	const sourceText = converter.sourceInput.value;
 	if (!sourceText.trim()) {
 		converter.output.value = "";
@@ -3183,39 +3207,34 @@ function updateBrailleConversion(converter = brailleConverters[0]) {
 		return;
 	}
 
+	const grade = converter.gradeSelect.value;
+	const charactersPerLine = converter.charactersPerLineInput.value;
 	setBrailleConverterStatus("Converting to braille Unicode.", {}, converter.status);
-	translateToBraille(sourceText, converter.gradeSelect.value).then((braille) => {
-		converter.output.value = formatBrailleLines(braille, normalizeBrailleCharactersPerLine(converter.charactersPerLineInput.value));
-		setBrailleConverterStatus(`${describeBrailleGrade(converter.gradeSelect.value)} braille ready to copy.`, {}, converter.status);
+	translateToBraille(sourceText, grade).then((braille) => {
+		if (converter.request === request) {
+			converter.output.value = formatBrailleLines(braille, charactersPerLine);
+			setBrailleConverterStatus(`${describeBrailleGrade(grade)} braille ready to copy.`, {}, converter.status);
+		}
 	}).catch((error) => {
-		converter.output.value = "";
-		setBrailleConverterStatus(error.message || "Braille conversion could not be completed.", {}, converter.status);
+		if (converter.request === request && state.brailleConverterReady) {
+			converter.output.value = "";
+			setBrailleConverterStatus(error.message || "Braille conversion could not be completed.", {}, converter.status);
+		}
 	});
 }
 
 function translateToBraille(sourceText, grade) {
-	const table = BRAILLE_TABLES[grade];
-	if (!table) {
+	if (!Object.hasOwn(BRAILLE_TABLES, grade)) {
 		return Promise.reject(new Error("Choose a braille output grade."));
 	}
 
 	return new Promise((resolve, reject) => {
+		const id = ++state.brailleRequestId;
+		state.brailleRequests.set(id, { resolve, reject });
 		try {
-			state.brailleApi.checkTable(table, (isValid) => {
-				if (!isValid) {
-					reject(new Error("The selected braille table could not be loaded."));
-					return;
-				}
-
-				state.brailleApi.translateString(table, sourceText, (result) => {
-					if (typeof result !== "string") {
-						reject(new Error("Braille conversion could not be completed."));
-						return;
-					}
-					resolve(result);
-				});
-			});
-		} catch (error) {
+			state.brailleWorker.postMessage({ id, table: BRAILLE_TABLES[grade], source: sourceText });
+		} catch {
+			state.brailleRequests.delete(id);
 			reject(new Error("Braille conversion could not be completed."));
 		}
 	});
@@ -3264,49 +3283,23 @@ function wrapBrailleParagraph(paragraph, characterLimit) {
 		return "";
 	}
 
-	const tokens = paragraph.match(/\S+\s*/g) || [paragraph];
 	const lines = [];
 	let currentLine = "";
+	let separator = "";
 
-	tokens.forEach((token) => {
-		const cleanedToken = token.replace(/\s+$/u, "");
-		const hasTrailingSpace = /\s+$/u.test(token);
-		if (!cleanedToken) {
-			return;
-		}
-
-		if (cleanedToken.length > characterLimit) {
-			if (currentLine) {
-				lines.push(currentLine);
-				currentLine = "";
-			}
-
-			let remainder = cleanedToken;
-			while (remainder.length > characterLimit) {
-				lines.push(remainder.slice(0, characterLimit));
-				remainder = remainder.slice(characterLimit);
-			}
-
-			currentLine = remainder;
-			return;
-		}
-
-		const candidateLine = currentLine ? `${currentLine} ${cleanedToken}` : cleanedToken;
-		if (candidateLine.length <= characterLimit) {
-			currentLine = candidateLine;
-			return;
-		}
-
-		if (currentLine) {
-			lines.push(currentLine);
-		}
-		currentLine = cleanedToken;
-
-		if (!hasTrailingSpace && currentLine.length === characterLimit) {
+	for (const [, word, followingSpace] of paragraph.matchAll(/([^\s\u2800]+)([\s\u2800]*)/gu)) {
+		if (currentLine && currentLine.length + separator.length + word.length > characterLimit) {
 			lines.push(currentLine);
 			currentLine = "";
 		}
-	});
+
+		let offset = 0;
+		for (; offset + characterLimit < word.length; offset += characterLimit) {
+			lines.push(word.slice(offset, offset + characterLimit));
+		}
+		currentLine += (currentLine ? separator : "") + word.slice(offset);
+		separator = followingSpace;
+	}
 
 	if (currentLine) {
 		lines.push(currentLine);
@@ -3316,6 +3309,7 @@ function wrapBrailleParagraph(paragraph, characterLimit) {
 }
 
 function clearBrailleConverter(converter = brailleConverters[0]) {
+	converter.request = null;
 	converter.sourceInput.value = "";
 	converter.output.value = "";
 	setBrailleConverterStatus("", {}, converter.status);
