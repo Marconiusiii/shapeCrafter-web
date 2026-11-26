@@ -414,6 +414,10 @@ elements.fileNameInput.addEventListener("invalid", () => {
 });
 
 elements.exportUnitsInput.addEventListener("change", syncExportUnits);
+elements.exportTypeInput.addEventListener("change", () => {
+	elements.exportTypeInput.setCustomValidity("");
+	setRasterExportError();
+});
 elements.exportWidthInput.addEventListener("input", () => syncExportDimensionPair("width"));
 elements.exportHeightInput.addEventListener("input", () => syncExportDimensionPair("height"));
 elements.exportDpiInput.addEventListener("input", validateExportInputs);
@@ -2492,10 +2496,18 @@ async function exportRaster() {
 			throw new Error("Canvas encoding failed.");
 		}
 	} catch {
-		throw new Error(`The browser could not create the image at this size. ${getRasterSizeCorrection(units)}`);
+		throw new Error("Your browser couldn't create an image this large. Try a smaller size.");
 	} finally {
 		canvas.width = 0;
 		canvas.height = 0;
+	}
+
+	if (blob.type !== type) {
+		const message = type === "image/webp" ? "This browser can't export WebP. Choose PNG or JPG."
+			: type === "image/jpeg" ? "This browser can't export JPG. Choose PNG."
+				: "This browser couldn't export PNG. Choose another file type.";
+		reportRasterFieldError(elements.exportTypeInput, message);
+		return false;
 	}
 
 	const finalBlob = type === "image/png" ? await writePngDpiMetadata(blob, dpi) : blob;
@@ -2505,10 +2517,6 @@ async function exportRaster() {
 	return true;
 }
 
-function getRasterSizeCorrection(units) {
-	return units === "px" || units === "percent" ? "Reduce the output width or height." : "Reduce the DPI or output dimensions.";
-}
-
 function validateRasterSize(width, height, units) {
 	const widthTooLarge = width > MAX_RASTER_EDGE;
 	const heightTooLarge = height > MAX_RASTER_EDGE;
@@ -2516,22 +2524,33 @@ function validateRasterSize(width, height, units) {
 		return true;
 	}
 
-	const dimensionInput = heightTooLarge && !widthTooLarge ? elements.exportHeightInput : elements.exportWidthInput;
-	const input = units === "px" || units === "percent" ? dimensionInput : elements.exportDpiInput;
-	const limit = widthTooLarge || heightTooLarge ? "Each side must be 8,192 pixels or less." : "The image must contain 20 million pixels or fewer.";
-	input.setCustomValidity(`${limit} ${getRasterSizeCorrection(units)}`);
-	input.reportValidity();
-	input.focus();
+	if (units !== "px" && units !== "percent") {
+		reportRasterFieldError(elements.exportDpiInput, "This image is too large to export. Lower the DPI or reduce the width or height.");
+	} else if (widthTooLarge && heightTooLarge) {
+		reportRasterFieldError(elements.exportWidthInput, "This image is too large to export. Reduce both the width and height.");
+	} else if (widthTooLarge) {
+		reportRasterFieldError(elements.exportWidthInput, `The image is too wide. Reduce ${elements.exportWidthLabel.textContent}.`);
+	} else if (heightTooLarge) {
+		reportRasterFieldError(elements.exportHeightInput, `The image is too tall. Reduce ${elements.exportHeightLabel.textContent}.`);
+	} else {
+		reportRasterFieldError(elements.exportWidthInput, "This image is too large to export. Reduce the width or height.");
+	}
 	return false;
 }
 
+function reportRasterFieldError(input, message) {
+	input.setCustomValidity(message);
+	input.reportValidity();
+	input.focus();
+}
+
 function setRasterExportError(message = "") {
-	elements.exportErrorMessage.textContent = message;
-	elements.exportErrorMessage.hidden = !message;
+	elements.exportErrorMessage.value = message;
 }
 
 function syncExportDimensionsFromSvg() {
 	setRasterExportError();
+	elements.exportTypeInput.setCustomValidity("");
 	const source = elements.svgEditor.value.trim();
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(source, "image/svg+xml");
@@ -2673,17 +2692,16 @@ function validateExportInputs() {
 }
 
 function validateExportForm() {
-	const widthValid = validateExportDimensionInput(elements.exportWidthInput, "width");
-	const heightValid = validateExportDimensionInput(elements.exportHeightInput, "height");
-	const dpiValid = validateExportDpiInput();
-	const firstInvalid = [elements.exportWidthInput, elements.exportHeightInput, elements.exportDpiInput].find((input) => !input.checkValidity());
+	validateExportInputs();
+	const fields = [elements.exportTypeInput, elements.exportWidthInput, elements.exportHeightInput, elements.exportDpiInput];
+	const firstInvalid = fields.find((input) => !input.validity.valid);
 
 	if (firstInvalid) {
 		firstInvalid.reportValidity();
 		firstInvalid.focus();
 	}
 
-	return widthValid && heightValid && dpiValid;
+	return !firstInvalid;
 }
 
 function updateExportLabels() {
