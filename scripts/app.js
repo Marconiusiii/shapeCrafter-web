@@ -165,6 +165,7 @@ const state = {
 	brailleRequestId: 0,
 	brailleRequests: new Map(),
 	lastRenderedSvg: null,
+	lastRenderedSource: null,
 	printTarget: "preview"
 };
 
@@ -1676,7 +1677,44 @@ function renderSvg(options = {}) {
 		announceSuccess = true,
 		source: renderSource = "manual"
 	} = options;
-	const svgSource = elements.svgEditor.value.trim();
+	const source = elements.svgEditor.value;
+	const reuse = renderSource !== "print" && state.lastRenderedSvg && source === state.lastRenderedSource;
+	const svg = reuse ? state.lastRenderedSvg : validateSvgSource(source, suppressErrors, renderSource);
+	if (!svg) {
+		return false;
+	}
+
+	clearRenderErrors();
+	clearInlineRenderErrors();
+	if (renderSource === "print") {
+		return true;
+	}
+
+	if (reuse) {
+		const frame = elements.renderPreviewCanvas.querySelector(".svg-preview-frame");
+		const frameUrl = frame?.contentDocument?.URL;
+		if (frameUrl !== "about:srcdoc" && frameUrl !== "about:blank") {
+			showSvgInPreview(elements.renderPreviewCanvas);
+		}
+	} else {
+		sanitizeSvg(svg);
+		prepareRenderedSvg(svg);
+		updateRenderedOutput(svg, source);
+	}
+	if (shouldPlayManualRenderSound(renderSource)) {
+		playManualRenderSuccessSound();
+	}
+	if (announceSuccess && renderSource !== "live") {
+		setStatus("SVG rendered.");
+		if (renderSource === "manual") {
+			announceEditorChange(`${elements.currentFileHeading.textContent} rendered in viewer`);
+		}
+	}
+	return true;
+}
+
+function validateSvgSource(source, suppressErrors, renderSource) {
+	const svgSource = source.trim();
 	if (!svgSource) {
 		setStatus("Enter SVG code before rendering.");
 		return;
@@ -1706,25 +1744,7 @@ function renderSvg(options = {}) {
 		], suppressErrors, renderSource);
 	}
 
-	clearRenderErrors();
-	clearInlineRenderErrors();
-	if (renderSource === "print") {
-		return true;
-	}
-
-	sanitizeSvg(svg);
-	prepareRenderedSvg(svg);
-	updateRenderedOutput(svg);
-	if (shouldPlayManualRenderSound(renderSource)) {
-		playManualRenderSuccessSound();
-	}
-	if (announceSuccess && renderSource !== "live") {
-		setStatus("SVG rendered.");
-		if (renderSource === "manual") {
-			announceEditorChange(`${elements.currentFileHeading.textContent} rendered in viewer`);
-		}
-	}
-	return true;
+	return svg;
 }
 
 function returnHome() {
@@ -1805,8 +1825,9 @@ function handleRenderFailure(errors, suppressErrors, renderSource) {
 	return false;
 }
 
-function updateRenderedOutput(svg) {
+function updateRenderedOutput(svg, source) {
 	state.lastRenderedSvg = svg;
+	state.lastRenderedSource = source;
 	if (elements.renderMeta) {
 		elements.renderMeta.textContent = `${elements.currentFileHeading.textContent} rendered and ready for print or export.`;
 	}
@@ -1908,6 +1929,7 @@ function buildSvgPreviewDocument(fullscreen) {
 
 function resetRenderedOutput() {
 	state.lastRenderedSvg = null;
+	state.lastRenderedSource = null;
 	if (elements.renderMeta) {
 		elements.renderMeta.textContent = "Rendered output will appear here.";
 	}
