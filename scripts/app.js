@@ -2,6 +2,7 @@ const STORAGE_KEY = "shapeCrafter.files";
 const SHORTCUTS_KEY = "shapeCrafter.shortcuts";
 const SETTINGS_KEY = "shapeCrafter.settings";
 const BASE_TITLE = "shapeCrafter - BlindSVG";
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const MESSAGE_TIMEOUT_MS = 5000;
 const MESSAGE_FADE_MS = 240;
 const AUTOSAVE_MINUTES_DEFAULT = 5;
@@ -1650,7 +1651,7 @@ function renderSvg(options = {}) {
 	}
 
 	const svg = doc.documentElement;
-	if (!svg || svg.nodeName.toLowerCase() !== "svg") {
+	if (!svg || svg.localName !== "svg" || svg.namespaceURI !== SVG_NAMESPACE) {
 		return handleRenderFailure([
 			{
 				line: 1,
@@ -1661,10 +1662,14 @@ function renderSvg(options = {}) {
 		], suppressErrors, renderSource);
 	}
 
-	sanitizeSvg(svg);
-	prepareRenderedSvg(svg);
 	clearRenderErrors();
 	clearInlineRenderErrors();
+	if (renderSource === "print") {
+		return true;
+	}
+
+	sanitizeSvg(svg);
+	prepareRenderedSvg(svg);
 	updateRenderedOutput(svg);
 	if (shouldPlayManualRenderSound(renderSource)) {
 		playManualRenderSuccessSound();
@@ -2181,7 +2186,7 @@ function printRenderedSvg() {
 		return;
 	}
 
-	printSvgDocument(elements.svgEditor.value.trim());
+	printSvgDocument(elements.svgEditor.value);
 }
 
 function printSvgDocument(source) {
@@ -2204,26 +2209,31 @@ function printSvgDocument(source) {
 	}
 
 	iframe.title = "SVG print document";
+	iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
 	iframe.style.position = "fixed";
 	iframe.style.right = "0";
 	iframe.style.bottom = "0";
 	iframe.style.width = "0";
 	iframe.style.height = "0";
 	iframe.style.border = "0";
-	iframe.onload = () => {
+	iframe.addEventListener("load", async () => {
 		const printWindow = iframe.contentWindow;
-		if (!printWindow) {
+		const printDocument = iframe.contentDocument;
+		if (!printWindow || !printDocument) {
 			cleanup();
 			return;
 		}
 
+		// Resolve font selection in the standalone SVG before opening the dialog.
+		printDocument.documentElement.getBoundingClientRect();
+		await printDocument.fonts?.ready;
 		printWindow.addEventListener("afterprint", cleanup, { once: true });
 		cleanupTimeout = window.setTimeout(cleanup, 60000);
 		requestAnimationFrame(() => {
 			printWindow.focus();
 			printWindow.print();
 		});
-	};
+	}, { once: true });
 
 	iframe.src = url;
 	document.body.appendChild(iframe);
@@ -2527,15 +2537,39 @@ function loadSvgImage(source) {
 }
 
 function sanitizeSvg(svg) {
-	svg.querySelectorAll("script, foreignObject").forEach((node) => node.remove());
+	const blockedElements = new Set(["script", "foreignobject", "animate", "animatecolor", "animatemotion", "animatetransform", "set", "discard"]);
+	for (const node of [svg, ...svg.querySelectorAll("*")]) {
+		if (node.namespaceURI !== SVG_NAMESPACE || blockedElements.has(node.localName.toLowerCase())) {
+			node.remove();
+			continue;
+		}
 
-	svg.querySelectorAll("*").forEach((node) => {
-		[...node.attributes].forEach((attribute) => {
-			if (attribute.name.toLowerCase().startsWith("on")) {
-				node.removeAttribute(attribute.name);
+		for (const attribute of [...node.attributes]) {
+			const name = attribute.localName.toLowerCase();
+			if (name.startsWith("on") || attribute.name === "xml:base" ||
+				(name === "href" && !isAllowedPreviewReference(node, attribute.value))) {
+				node.removeAttributeNode(attribute);
 			}
-		});
-	});
+		}
+	}
+}
+
+function isAllowedPreviewReference(node, value) {
+	const reference = value.trim();
+	if (reference.startsWith("#")) {
+		return true;
+	}
+
+	if (node.localName === "image" || node.localName === "feImage" || node.localName === "a") {
+		try {
+			const url = new URL(reference, document.baseURI);
+			return url.protocol === "https:" || url.protocol === "http:" ||
+				(node.localName !== "a" && url.protocol === "data:" && /^data:image\//i.test(reference));
+		} catch {
+			return false;
+		}
+	}
+	return false;
 }
 
 function prepareRenderedSvg(svg) {
