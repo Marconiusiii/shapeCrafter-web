@@ -3,6 +3,8 @@ const SHORTCUTS_KEY = "shapeCrafter.shortcuts";
 const SETTINGS_KEY = "shapeCrafter.settings";
 const BASE_TITLE = "shapeCrafter - BlindSVG";
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const BRAILLE_FONT_DIRECTORY = "https://blindsvg.com/pages/projects/files/";
+const BRAILLE_FONT_FAMILIES = ["Braille29", "Braille36_US"];
 const MESSAGE_TIMEOUT_MS = 5000;
 const MESSAGE_FADE_MS = 240;
 const AUTOSAVE_MINUTES_DEFAULT = 5;
@@ -159,7 +161,7 @@ const state = {
 	exportBaseHeightPx: 1000,
 	brailleConverterReady: false,
 	brailleApi: null,
-	lastRenderedMarkup: "",
+	lastRenderedSvg: null,
 	printTarget: "preview"
 };
 
@@ -1223,7 +1225,7 @@ function updateWorkspaceMeta(file) {
 		? `Revert Back to ${formatDate(state.currentSessionSnapshotAt)}`
 		: "Revert File";
 	if (elements.renderMeta) {
-		elements.renderMeta.textContent = state.lastRenderedMarkup
+		elements.renderMeta.textContent = state.lastRenderedSvg
 			? `${file.name} rendered and ready for print or export.`
 			: "Rendered output will appear here.";
 	}
@@ -1762,18 +1764,90 @@ function handleRenderFailure(errors, suppressErrors, renderSource) {
 }
 
 function updateRenderedOutput(svg) {
-	const previewSvg = svg.cloneNode(true);
-	const fullscreenSvg = svg.cloneNode(true);
-	state.lastRenderedMarkup = previewSvg.outerHTML;
+	state.lastRenderedSvg = svg;
 	if (elements.renderMeta) {
 		elements.renderMeta.textContent = `${elements.currentFileHeading.textContent} rendered and ready for print or export.`;
 	}
-	elements.renderPreviewCanvas.replaceChildren(elements.renderPreviewCanvasHeading, previewSvg);
-	elements.fullscreenRenderCanvas.replaceChildren(fullscreenSvg);
+	showSvgInPreview(elements.renderPreviewCanvas);
+}
+
+function showSvgInPreview(canvas) {
+	const existingFrame = canvas.querySelector(".svg-preview-frame");
+	if (existingFrame) {
+		const frameDocument = existingFrame.contentDocument;
+		if (frameDocument?.URL === "about:srcdoc") {
+			frameDocument.body.firstElementChild.replaceChildren(frameDocument.importNode(state.lastRenderedSvg, true));
+			return;
+		}
+		if (frameDocument?.URL === "about:blank") {
+			return;
+		}
+		existingFrame.remove();
+	}
+
+	const fullscreen = canvas === elements.fullscreenRenderCanvas;
+	const frame = document.createElement("iframe");
+	frame.className = "svg-preview-frame";
+	frame.title = "SVG artwork";
+	frame.setAttribute("sandbox", "allow-same-origin");
+	frame.addEventListener("load", () => {
+		if (!frame.isConnected || !state.lastRenderedSvg) {
+			return;
+		}
+
+		const frameDocument = frame.contentDocument;
+		if (frameDocument?.URL !== "about:srcdoc") {
+			return;
+		}
+		const artwork = frameDocument.body.firstElementChild;
+		artwork.replaceChildren(frameDocument.importNode(state.lastRenderedSvg, true));
+		if (fullscreen) {
+			frameDocument.addEventListener("keydown", (event) => {
+				if (event.key === "Escape") {
+					event.preventDefault();
+					closeFullscreenGraphic();
+				}
+			});
+		} else {
+			const observer = new frame.contentWindow.ResizeObserver(() => {
+				const height = Math.ceil(artwork.getBoundingClientRect().height);
+				frame.style.height = `${Math.max(1, height)}px`;
+			});
+			observer.observe(artwork);
+		}
+	}, { once: true });
+	// Load the fixed document and its policy before importing any artwork.
+	frame.srcdoc = buildSvgPreviewDocument(fullscreen);
+	if (fullscreen) {
+		canvas.replaceChildren(frame);
+	} else {
+		canvas.replaceChildren(elements.renderPreviewCanvasHeading, frame);
+	}
+}
+
+function buildSvgPreviewDocument(fullscreen) {
+	const fontSources = BRAILLE_FONT_FAMILIES.map((family) => `${BRAILLE_FONT_DIRECTORY}${family}.ttf`);
+	const fontStyles = BRAILLE_FONT_FAMILIES.map((family, index) =>
+		`@font-face { font-family: "${family}"; src: url("${fontSources[index]}") format("truetype"); }`
+	).join("\n");
+	const frameLayout = fullscreen ? "body { min-height: 100vh; display: grid; align-content: safe center; }" : "";
+	return `<!doctype html><html lang="en"><head>
+		<meta charset="utf-8">
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src ${fontSources.join(" ")} data:">
+		<meta name="referrer" content="no-referrer">
+		<title>SVG artwork</title>
+		<style>
+			${fontStyles}
+			body { margin: 0; }
+			${frameLayout}
+			body > div { display: flow-root; min-width: 0; }
+			body > div > svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+		</style>
+	</head><body><div></div></body></html>`;
 }
 
 function resetRenderedOutput() {
-	state.lastRenderedMarkup = "";
+	state.lastRenderedSvg = null;
 	if (elements.renderMeta) {
 		elements.renderMeta.textContent = "Rendered output will appear here.";
 	}
@@ -2153,12 +2227,13 @@ function playManualRenderErrorSound() {
 
 function openFullscreenGraphic() {
 	const rendered = renderSvg({ suppressErrors: true, announceSuccess: false, source: "fullscreen" });
-	if (!rendered && !state.lastRenderedMarkup) {
+	if (!rendered && !state.lastRenderedSvg) {
 		return;
 	}
 
 	state.lastFocusedTrigger = elements.openFullscreenButton;
 	setActiveView("fullscreen");
+	showSvgInPreview(elements.fullscreenRenderCanvas);
 	focusActiveHeading(elements.fullscreenGraphicHeading);
 }
 
@@ -2168,6 +2243,7 @@ function closeFullscreenGraphic(options = {}) {
 	}
 
 	setActiveView("editor");
+	elements.fullscreenRenderCanvas.replaceChildren(elements.fullscreenRenderPlaceholder);
 	if (options.restoreFocus === false) {
 		return;
 	}
@@ -2247,12 +2323,12 @@ async function prepareSvgPrintFonts(printWindow, printDocument) {
 	const fontSet = printDocument.fonts;
 	const declaredFamilies = new Set(Array.from(fontSet, (face) => face.family.replace(/^["']|["']$/g, "").toLowerCase()));
 	const appFonts = [];
-	for (const family of ["Braille29", "Braille36_US"]) {
+	for (const family of BRAILLE_FONT_FAMILIES) {
 		if (declaredFamilies.has(family.toLowerCase())) {
 			continue;
 		}
 
-		const source = `url("https://blindsvg.com/pages/projects/files/${family}.ttf") format("truetype")`;
+		const source = `url("${BRAILLE_FONT_DIRECTORY}${family}.ttf") format("truetype")`;
 		const face = new printWindow.FontFace(family, source);
 		fontSet.add(face);
 		appFonts.push(face);
@@ -2587,11 +2663,10 @@ function isAllowedPreviewReference(node, value) {
 		return true;
 	}
 
-	if (node.localName === "image" || node.localName === "feImage" || node.localName === "a") {
+	if (node.localName === "image" || node.localName === "feImage") {
 		try {
 			const url = new URL(reference, document.baseURI);
-			return url.protocol === "https:" || url.protocol === "http:" ||
-				(node.localName !== "a" && url.protocol === "data:" && /^data:image\//i.test(reference));
+			return url.protocol === "https:" || /^data:image\//i.test(reference);
 		} catch {
 			return false;
 		}

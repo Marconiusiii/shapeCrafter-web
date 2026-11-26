@@ -1,8 +1,7 @@
 <svg viewBox="0 0 850 1100" width="850" height="1100" xmlns="http://www.w3.org/2000/svg">
 <title>Tactile clock face</title>
 
-<rect id="background" x="0" y="0" width="100%" height=
-100%" fill="white"/>
+<rect id="background" x="0" y="0" width="100%" height="100%" fill="white"/>
 
 <!-- "Let's tell the time!" in braille -->
 <text x="425" y="125" text-anchor="middle" fill="black" font-family="Braille29" font-size="29pt">⠠⠇⠑⠞⠄⠎ ⠞⠑⠇⠇ ⠮ ⠐⠞⠖</text>
