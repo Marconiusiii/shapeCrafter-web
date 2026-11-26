@@ -151,6 +151,7 @@ const state = {
 	settings: loadSettings(),
 	autosaveTimeoutId: 0,
 	templateLoadPromise: null,
+	templateGridPromise: null,
 	toastTimeoutId: 0,
 	toastFadeTimeoutId: 0,
 	editorAnnouncementTimeoutId: 0,
@@ -296,6 +297,7 @@ const elements = {
 const brailleConverters = Array.from(document.querySelectorAll("[data-braille-source]")).map((sourceInput) => {
 	const container = sourceInput.closest(".reference-content");
 	return {
+		disclosure: sourceInput.closest("details"),
 		sourceInput,
 		gradeSelect: container.querySelector("[data-braille-grade]"),
 		charactersPerLineInput: container.querySelector("[data-braille-characters-per-line]"),
@@ -317,6 +319,7 @@ document.getElementById("newFileButton").addEventListener("click", (event) => {
 
 elements.openTemplateButton.addEventListener("click", (event) => {
 	state.lastFocusedTrigger = event.currentTarget;
+	state.templateGridPromise ||= initTemplateGrid();
 	openDialog(elements.templateDialog, elements.templateDialogHeading);
 });
 
@@ -367,6 +370,11 @@ document.getElementById("resetShortcutButton").addEventListener("click", () => {
 	syncShortcutInputs();
 });
 brailleConverters.forEach((converter) => {
+	converter.disclosure.addEventListener("toggle", () => {
+		if (converter.disclosure.open) {
+			initBrailleConverter();
+		}
+	});
 	converter.clearButton.addEventListener("click", () => {
 		clearBrailleConverter(converter);
 	});
@@ -563,7 +571,7 @@ initPrimitiveList();
 initPrimitiveSelect();
 initQuickAddList();
 updateShortcutModifierLabels();
-initBrailleConverter();
+setBrailleConverterReady(false);
 renderFileList();
 setActiveView("home");
 syncAttributePromptToggles(elements.attributePromptToggle.checked);
@@ -571,10 +579,8 @@ syncSettingsInputs();
 updateRenderButtonVisibility();
 syncRenderSoundAvailability();
 syncEditorSettingsAvailability();
-void initializeApp();
-
-async function initializeApp() {
-	await initTemplateGrid();
+if (brailleConverters.some((converter) => converter.disclosure.open && !converter.disclosure.closest("[hidden]"))) {
+	initBrailleConverter();
 }
 
 function openShortcutsDialog() {
@@ -700,12 +706,16 @@ function syncEditorSettingsAvailability() {
 }
 
 function initBrailleConverter() {
+	if (state.brailleWorker) {
+		return;
+	}
+
 	setBrailleConverterReady(false);
 	brailleConverters.forEach((converter) => {
 		setBrailleConverterStatus("Loading braille converter.", { persist: true }, converter.status);
 	});
 	const unavailable = () => {
-		const message = "The Braille Converter could not load. Reload the page to try again.";
+		const message = "The Braille Converter could not load. Close and reopen it to try again.";
 		state.brailleWorker?.terminate();
 		state.brailleWorker = null;
 		setBrailleConverterReady(false);
@@ -923,6 +933,7 @@ async function initTemplateGrid() {
 	try {
 		templates = await loadTemplateManifest();
 	} catch (error) {
+		state.templateGridPromise = null;
 		elements.templateGrid.replaceChildren(buildTemplateGridMessage("Starter templates are unavailable right now."));
 		setStatus("Starter templates could not be loaded.");
 		return;
